@@ -606,6 +606,36 @@ describe("native parity – filter return value coercion", () => {
   });
 });
 
+describe("native parity – filter property", () => {
+  it(".filter returns null when no filter is passed", () => {
+    const { root } = buildSimpleTree();
+    const nativeWalker = document.createTreeWalker(root);
+    const libWalker = createTreeWalker(root);
+
+    expect(nativeWalker.filter).toBeNull();
+    expect(libWalker.filter).toBeNull();
+  });
+
+  it(".filter returns null when null is passed as filter", () => {
+    const { root } = buildSimpleTree();
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ALL, null);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ALL, null);
+
+    expect(nativeWalker.filter).toBeNull();
+    expect(libWalker.filter).toBeNull();
+  });
+
+  it(".filter returns the original object when an object filter is passed", () => {
+    const { root } = buildSimpleTree();
+    const filter = { acceptNode: () => NodeFilter.FILTER_ACCEPT };
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ALL, filter);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ALL, filter);
+
+    expect(nativeWalker.filter).toBe(filter);
+    expect(libWalker.filter).toBe(filter);
+  });
+});
+
 describe("native parity – navigation methods", () => {
   it("currentNode starts at the root", () => {
     const { root } = buildSimpleTree();
