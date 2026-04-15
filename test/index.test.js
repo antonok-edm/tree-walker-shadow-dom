@@ -1699,3 +1699,431 @@ describe("currentNode set outside root subtree — navigation", () => {
     expect(walker.previousSibling()).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Deeply nested shadow DOMs with navigation methods
+// ---------------------------------------------------------------------------
+
+describe("deeply nested shadow DOMs with navigation methods", () => {
+  // Helper: build a tree with three layers of nested shadow DOMs.
+  //
+  //   root
+  //     ├── before (light sibling of outerHost)
+  //     ├── outerHost
+  //     │     ├── outerLight (light DOM child)
+  //     │     └── [shadowRoot]
+  //     │           ├── midHost
+  //     │           │     ├── midLight (light DOM child)
+  //     │           │     └── [shadowRoot]
+  //     │           │           ├── innerChild1
+  //     │           │           └── innerChild2
+  //     │           └── outerShadowSibling
+  //     └── after (light sibling of outerHost)
+  //
+  function buildDeeplyNestedShadowTree() {
+    const root = document.createElement("div");
+    root.id = "root";
+
+    const before = document.createElement("div");
+    before.id = "before";
+    root.appendChild(before);
+
+    const outerHost = document.createElement("div");
+    outerHost.id = "outerHost";
+    root.appendChild(outerHost);
+
+    const outerLight = document.createElement("span");
+    outerLight.id = "outerLight";
+    outerHost.appendChild(outerLight);
+
+    const outerShadow = outerHost.attachShadow({ mode: "open" });
+
+    const midHost = document.createElement("div");
+    midHost.id = "midHost";
+    outerShadow.appendChild(midHost);
+
+    const midLight = document.createElement("span");
+    midLight.id = "midLight";
+    midHost.appendChild(midLight);
+
+    const midShadow = midHost.attachShadow({ mode: "open" });
+
+    const innerChild1 = document.createElement("span");
+    innerChild1.id = "innerChild1";
+    midShadow.appendChild(innerChild1);
+
+    const innerChild2 = document.createElement("span");
+    innerChild2.id = "innerChild2";
+    midShadow.appendChild(innerChild2);
+
+    const outerShadowSibling = document.createElement("div");
+    outerShadowSibling.id = "outerShadowSibling";
+    outerShadow.appendChild(outerShadowSibling);
+
+    const after = document.createElement("div");
+    after.id = "after";
+    root.appendChild(after);
+
+    return {
+      root, before, outerHost, outerLight,
+      midHost, midLight, innerChild1, innerChild2,
+      outerShadowSibling, after
+    };
+  }
+
+  it("nextNode traverses all three layers in depth-first order", () => {
+    const { root, before, outerHost, outerLight, midHost, midLight,
+            innerChild1, innerChild2, outerShadowSibling, after } =
+      buildDeeplyNestedShadowTree();
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const visited = collectAll(walker);
+
+    expect(visited.map(n => n.id)).toEqual([
+      "before", "outerHost", "outerLight", "midHost", "midLight",
+      "innerChild1", "innerChild2", "outerShadowSibling", "after"
+    ]);
+  });
+
+  describe("parentNode() across multiple nested shadow roots", () => {
+    it("walks up from innermost shadow child to outerHost through shadow boundaries", () => {
+      const { root, outerHost, midHost, innerChild1 } =
+        buildDeeplyNestedShadowTree();
+
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = innerChild1;
+
+      const p1 = walker.parentNode();
+      expect(p1?.id).toBe("midHost");
+
+      const p2 = walker.parentNode();
+      expect(p2?.id).toBe("outerHost");
+
+      const p3 = walker.parentNode();
+      expect(p3).toBe(root);
+    });
+
+    it("parentNode returns null when at root after climbing from deep shadow", () => {
+      const { root, innerChild1 } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = innerChild1;
+
+      walker.parentNode(); // midHost
+      walker.parentNode(); // outerHost
+      walker.parentNode(); // root
+
+      expect(walker.parentNode()).toBeNull();
+    });
+  });
+
+  describe("previousNode() across multiple nested shadow roots", () => {
+    it("walks backward from innerChild2 to innerChild1", () => {
+      const { root, innerChild1, innerChild2 } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = innerChild2;
+
+      expect(walker.previousNode()?.id).toBe("innerChild1");
+    });
+
+    it("walks backward from innerChild1 across two shadow boundaries to midLight", () => {
+      const { root, innerChild1 } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = innerChild1;
+
+      expect(walker.previousNode()?.id).toBe("midLight");
+    });
+
+    it("walks backward from midHost across shadow boundary to outerLight", () => {
+      const { root, midHost } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = midHost;
+
+      expect(walker.previousNode()?.id).toBe("outerLight");
+    });
+
+    it("walks backward from outerShadowSibling to innerChild2 (deepest last descendant of midHost)", () => {
+      const { root, outerShadowSibling } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = outerShadowSibling;
+
+      expect(walker.previousNode()?.id).toBe("innerChild2");
+    });
+
+    it("walks backward from after to outerShadowSibling", () => {
+      const { root, after } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = after;
+
+      expect(walker.previousNode()?.id).toBe("outerShadowSibling");
+    });
+
+    it("full backward walk from end matches reversed forward walk", () => {
+      const { root } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+      // Forward walk
+      const forward = [];
+      let node;
+      while ((node = walker.nextNode()) !== null) {
+        forward.push(node.id);
+      }
+
+      // Backward walk from the end
+      const backward = [];
+      while ((node = walker.previousNode()) !== null) {
+        backward.push(node.id);
+      }
+
+      // After nextNode() exhausts, currentNode is the last visited node ("after").
+      // previousNode() returns the node before currentNode, so "after" itself
+      // won't appear in the backward list. The backward list should be the
+      // forward list without its last element, reversed, plus root at the end.
+      const forwardWithoutLast = forward.slice(0, -1);
+      expect(backward).toEqual([...forwardWithoutLast].reverse().concat(["root"]));
+    });
+  });
+
+  describe("firstChild() across multiple nested shadow roots", () => {
+    it("descends from root through light children first", () => {
+      const { root } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+      expect(walker.firstChild()?.id).toBe("before");
+    });
+
+    it("descends from outerHost to outerLight (light before shadow)", () => {
+      const { root, outerHost } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = outerHost;
+
+      expect(walker.firstChild()?.id).toBe("outerLight");
+    });
+
+    it("descends from midHost to midLight (light before shadow)", () => {
+      const { root, midHost } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = midHost;
+
+      expect(walker.firstChild()?.id).toBe("midLight");
+    });
+
+    it("descends through skipped hosts to deepest shadow child", () => {
+      const { root, outerHost, innerChild1 } = buildDeeplyNestedShadowTree();
+      // Skip outerLight, midHost, midLight so we descend through all shadow layers
+      const filter = (node) => {
+        if (["outerLight", "midHost", "midLight"].includes(node.id))
+          return NodeFilter.FILTER_SKIP;
+        return NodeFilter.FILTER_ACCEPT;
+      };
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = outerHost;
+
+      expect(walker.firstChild()?.id).toBe("innerChild1");
+    });
+  });
+
+  describe("lastChild() across multiple nested shadow roots", () => {
+    it("lastChild of root returns after (last light child)", () => {
+      const { root } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+      expect(walker.lastChild()?.id).toBe("after");
+    });
+
+    it("lastChild of outerHost returns outerShadowSibling (last shadow child)", () => {
+      const { root, outerHost } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = outerHost;
+
+      expect(walker.lastChild()?.id).toBe("outerShadowSibling");
+    });
+
+    it("lastChild of midHost returns innerChild2 (last inner shadow child)", () => {
+      const { root, midHost } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = midHost;
+
+      expect(walker.lastChild()?.id).toBe("innerChild2");
+    });
+
+    it("lastChild descends through skipped nodes to deepest acceptable node", () => {
+      const { root, outerHost, innerChild2 } = buildDeeplyNestedShadowTree();
+      // Skip outerShadowSibling, midHost, midLight so lastChild must descend deep
+      const filter = (node) => {
+        if (["outerShadowSibling", "midHost", "midLight"].includes(node.id))
+          return NodeFilter.FILTER_SKIP;
+        return NodeFilter.FILTER_ACCEPT;
+      };
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = outerHost;
+
+      expect(walker.lastChild()?.id).toBe("innerChild2");
+    });
+  });
+
+  describe("nextSibling() across multiple nested shadow roots", () => {
+    it("nextSibling from midHost to outerShadowSibling within outer shadow", () => {
+      const { root, midHost } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = midHost;
+
+      expect(walker.nextSibling()?.id).toBe("outerShadowSibling");
+    });
+
+    it("nextSibling from innerChild1 to innerChild2 within inner shadow", () => {
+      const { root, innerChild1 } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = innerChild1;
+
+      expect(walker.nextSibling()?.id).toBe("innerChild2");
+    });
+
+    it("nextSibling returns null from innerChild2 (last in inner shadow, parent is ACCEPT)", () => {
+      const { root, innerChild2 } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = innerChild2;
+
+      expect(walker.nextSibling()).toBeNull();
+    });
+
+    it("nextSibling from outerLight crosses to midHost in shadow DOM", () => {
+      const { root, outerLight } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = outerLight;
+
+      expect(walker.nextSibling()?.id).toBe("midHost");
+    });
+
+    it("nextSibling escapes through skipped midHost to outerShadowSibling", () => {
+      const { root, innerChild2 } = buildDeeplyNestedShadowTree();
+      // Skip midHost so innerChild2's nextSibling walks up and out
+      const filter = (node) => {
+        if (node.id === "midHost") return NodeFilter.FILTER_SKIP;
+        return NodeFilter.FILTER_ACCEPT;
+      };
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = innerChild2;
+
+      expect(walker.nextSibling()?.id).toBe("outerShadowSibling");
+    });
+  });
+
+  describe("previousSibling() across multiple nested shadow roots", () => {
+    it("previousSibling from outerShadowSibling to midHost within outer shadow", () => {
+      const { root, outerShadowSibling } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = outerShadowSibling;
+
+      expect(walker.previousSibling()?.id).toBe("midHost");
+    });
+
+    it("previousSibling from innerChild2 to innerChild1 within inner shadow", () => {
+      const { root, innerChild2 } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = innerChild2;
+
+      expect(walker.previousSibling()?.id).toBe("innerChild1");
+    });
+
+    it("previousSibling from innerChild1 returns midLight (light DOM sibling in flattened tree)", () => {
+      // In the flattened tree, getChildren(midHost) returns [midLight, innerChild1, innerChild2]
+      // so midLight is the previous sibling of innerChild1.
+      const { root, innerChild1 } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = innerChild1;
+
+      expect(walker.previousSibling()?.id).toBe("midLight");
+    });
+
+    it("previousSibling returns null from midLight (first child in flattened tree of midHost)", () => {
+      const { root, midLight } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = midLight;
+
+      expect(walker.previousSibling()).toBeNull();
+    });
+
+    it("previousSibling from midHost crosses to outerLight in light DOM", () => {
+      const { root, midHost } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = midHost;
+
+      expect(walker.previousSibling()?.id).toBe("outerLight");
+    });
+
+    it("previousSibling descends into skipped midHost to find innerChild2", () => {
+      const { root, outerShadowSibling } = buildDeeplyNestedShadowTree();
+      // Skip midHost; previousSibling from outerShadowSibling should descend
+      // into midHost's children to find the last acceptable descendant
+      const filter = (node) => {
+        if (node.id === "midHost") return NodeFilter.FILTER_SKIP;
+        return NodeFilter.FILTER_ACCEPT;
+      };
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = outerShadowSibling;
+
+      expect(walker.previousSibling()?.id).toBe("innerChild2");
+    });
+  });
+
+  describe("interleaved navigation across deeply nested shadow DOMs", () => {
+    it("firstChild then nextSibling navigates across inner shadow children", () => {
+      const { root, midHost, innerChild1 } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = midHost;
+
+      // firstChild should get midLight (light DOM), then nextSibling crosses to shadow
+      const fc = walker.firstChild();
+      expect(fc?.id).toBe("midLight");
+
+      const ns = walker.nextSibling();
+      expect(ns?.id).toBe("innerChild1");
+
+      const ns2 = walker.nextSibling();
+      expect(ns2?.id).toBe("innerChild2");
+
+      expect(walker.nextSibling()).toBeNull();
+    });
+
+    it("lastChild then previousSibling navigates across inner shadow children", () => {
+      const { root, midHost } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = midHost;
+
+      const lc = walker.lastChild();
+      expect(lc?.id).toBe("innerChild2");
+
+      const ps = walker.previousSibling();
+      expect(ps?.id).toBe("innerChild1");
+
+      const ps2 = walker.previousSibling();
+      expect(ps2?.id).toBe("midLight");
+
+      expect(walker.previousSibling()).toBeNull();
+    });
+
+    it("parentNode from deep then nextNode resumes correctly", () => {
+      const { root, innerChild1, midHost } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = innerChild1;
+
+      walker.parentNode(); // midHost
+      expect(walker.currentNode?.id).toBe("midHost");
+
+      // nextNode from midHost should visit midLight first
+      expect(walker.nextNode()?.id).toBe("midLight");
+    });
+
+    it("previousNode then nextNode round-trips across shadow boundaries", () => {
+      const { root, innerChild2 } = buildDeeplyNestedShadowTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = innerChild2;
+
+      const prev = walker.previousNode();
+      expect(prev?.id).toBe("innerChild1");
+
+      const next = walker.nextNode();
+      expect(next?.id).toBe("innerChild2");
+    });
+  });
+});
