@@ -36,19 +36,27 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
   }
 
   function getChildren(node) {
-    const children = [];
+    // Fast path: no shadow root — return the live NodeList directly,
+    // avoiding an array allocation on every call.
+    if (!node.shadowRoot) {
+      return node.childNodes || [];
+    }
 
-    // Light DOM
+    // Shadow DOM (flattened): light DOM children followed by shadow children.
+    const children = [];
     if (node.childNodes) {
       children.push(...node.childNodes);
     }
-
-    // Shadow DOM (flattened)
-    if (node.shadowRoot) {
-      children.push(...node.shadowRoot.childNodes);
-    }
-
+    children.push(...node.shadowRoot.childNodes);
     return children;
+  }
+
+  // indexOf that works on both Array and NodeList (which lacks indexOf).
+  function indexOfChild(children, target) {
+    for (let i = 0; i < children.length; i++) {
+      if (children[i] === target) return i;
+    }
+    return -1;
   }
 
   function getLogicalParent(node) {
@@ -77,7 +85,7 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
   function nextChildIndex(frame) {
     if (frame.childRef === null) return 0;
     const children = getChildren(frame.node);
-    const idx = children.indexOf(frame.childRef);
+    const idx = indexOfChild(children, frame.childRef);
     if (idx >= 0) return idx + 1;
     // childRef was removed from the DOM.  Use _indexHint (the index that was
     // current when childRef was set) as a best-effort fallback.  Clamp it so
@@ -393,7 +401,7 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
     const parent = getLogicalParent(node);
     if (!parent) return null;
     const siblings = getChildren(parent);
-    const idx = siblings.indexOf(node);
+    const idx = indexOfChild(siblings, node);
     if (idx > 0) return siblings[idx - 1];
     return null;
   }
@@ -402,7 +410,7 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
     const parent = getLogicalParent(node);
     if (!parent) return null;
     const siblings = getChildren(parent);
-    const idx = siblings.indexOf(node);
+    const idx = indexOfChild(siblings, node);
     if (idx >= 0 && idx < siblings.length - 1) return siblings[idx + 1];
     return null;
   }
@@ -686,7 +694,7 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
       stack.push({
         node: root,
         childRef,
-        _indexHint: childRef ? rootChildren.indexOf(childRef) : undefined
+        _indexHint: childRef ? indexOfChild(rootChildren, childRef) : undefined
       });
     }
     // If root was not reached, targetNode is outside root's subtree.
@@ -702,7 +710,7 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
       if (i + 1 < path.length) {
         childRef = path[i + 1];
         const frameChildren = getChildren(frameNode);
-        _indexHint = frameChildren.indexOf(childRef);
+        _indexHint = indexOfChild(frameChildren, childRef);
       }
       stack.push({ node: frameNode, childRef, _indexHint });
     }
