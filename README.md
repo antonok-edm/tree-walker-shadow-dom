@@ -5,3 +5,7 @@ A drop-in replacement for the native [`TreeWalker`](https://developer.mozilla.or
 ```js
 import createTreeWalker from 'tree-walker-shadow-dom';
 ```
+
+# Known limitations
+
+This library can only traverse `open` shadow roots. `closed` shadow roots are isolated by design and cannot be inspected by external code.
