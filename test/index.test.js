@@ -341,6 +341,54 @@ describe("shadow DOM traversal", () => {
     expect(visited).toContain(shadowSpan);
     expect(visited).not.toContain(shadowText);
   });
+
+  it("does not enter a closed shadow root", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+
+    // Closed shadow root — host.shadowRoot will be null
+    const shadow = host.attachShadow({ mode: "closed" });
+    const shadowChild = document.createElement("span");
+    shadowChild.id = "closed-shadow-child";
+    shadow.appendChild(shadowChild);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const visited = collectAll(walker);
+
+    // The walker should visit the host but not enter the closed shadow root
+    expect(visited).toContain(host);
+    expect(visited).not.toContain(shadowChild);
+    expect(visited).toEqual([host]);
+  });
+
+  it("does not enter a closed shadow root even when host also has light DOM children", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+
+    // Light DOM child
+    const lightChild = document.createElement("span");
+    lightChild.id = "light";
+    host.appendChild(lightChild);
+
+    // Closed shadow root — invisible to the walker
+    const shadow = host.attachShadow({ mode: "closed" });
+    const shadowChild = document.createElement("span");
+    shadowChild.id = "closed-shadow-child";
+    shadow.appendChild(shadowChild);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const visited = collectAll(walker);
+
+    // Light DOM child is visible, but closed shadow content is not
+    expect(visited).toContain(host);
+    expect(visited).toContain(lightChild);
+    expect(visited).not.toContain(shadowChild);
+    expect(visited).toEqual([host, lightChild]);
+  });
 });
 
 describe("shadow DOM navigation methods", () => {
