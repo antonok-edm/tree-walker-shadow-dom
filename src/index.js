@@ -218,90 +218,50 @@ export default function createTreeWalker(root, whatToShow = NodeFilter.SHOW_ALL,
   }
 
   function previousNode() {
-    // Walk backwards in document order from currentNode.
-    // First, try to go to the last descendant of the previous sibling.
-    // If no previous sibling, go to the parent.
+    // Walk backwards in document order from currentNode, following the
+    // DOM spec algorithm for TreeWalker.previousNode().
     let node = currentNode;
 
     while (node && node !== root) {
-      // Try previous siblings
       let sibling = findPreviousSiblingOf(node);
+
       while (sibling) {
-        const visible = isVisible(sibling);
-        const decision = visible ? accept(sibling) : NodeFilter.FILTER_ACCEPT;
+        // Move node to the sibling and evaluate it.
+        node = sibling;
+        let result = isVisible(node) ? accept(node) : NodeFilter.FILTER_SKIP;
 
-        if (decision === NodeFilter.FILTER_REJECT) {
-          sibling = findPreviousSiblingOf(sibling);
-          continue;
-        }
-
-        // Try to descend to last inclusive descendant
-        let candidate = sibling;
-        let candidateDecision = decision; // reuse the decision from the sibling check above
-        let descended = true;
-        while (descended) {
-          descended = false;
-          const children = getChildren(candidate);
+        // Descend to the deepest last non-rejected child.
+        while (result !== NodeFilter.FILTER_REJECT) {
+          const children = getChildren(node);
+          let found = false;
           for (let i = children.length - 1; i >= 0; i--) {
             const child = children[i];
-            const childVisible = isVisible(child);
-            const childDecision = childVisible ? accept(child) : NodeFilter.FILTER_ACCEPT;
-            if (childDecision === NodeFilter.FILTER_REJECT) continue;
-            candidate = child;
-            candidateDecision = childDecision;
-            descended = true;
-            break; // found last acceptable child, try to descend further
-          }
-        }
-
-        // candidate is now the deepest last descendant (or sibling itself)
-        if (isVisible(candidate) && candidateDecision === NodeFilter.FILTER_ACCEPT) {
-          currentNode = candidate;
-          rebuildStack(currentNode);
-          return currentNode;
-        }
-
-        // If candidate is the sibling itself and not acceptable, try previous sibling
-        if (candidate === sibling) {
-          sibling = findPreviousSiblingOf(sibling);
-          continue;
-        }
-
-        // candidate is a descendant but not acceptable — we need to walk back up
-        // from candidate toward sibling, looking for an acceptable node
-        let walk = candidate;
-        while (walk && walk !== sibling) {
-          const parent = getLogicalParent(walk);
-          if (!parent) break;
-          // Try previous siblings of walk
-          const prevSib = findPreviousSiblingOf(walk);
-          if (prevSib) {
-            sibling = prevSib;
-            // Re-enter the outer while loop to process this sibling
+            const childResult = isVisible(child) ? accept(child) : NodeFilter.FILTER_SKIP;
+            if (childResult === NodeFilter.FILTER_REJECT) continue;
+            node = child;
+            result = childResult;
+            found = true;
             break;
           }
-          // Check parent
-          if (parent === sibling) break;
-          walk = parent;
+          if (!found) break;
         }
 
-        // If we exhausted descendants, check if sibling itself is acceptable
-        if (isVisible(sibling) && accept(sibling) === NodeFilter.FILTER_ACCEPT) {
-          currentNode = sibling;
+        // If we landed on an acceptable node, return it.
+        if (isVisible(node) && result === NodeFilter.FILTER_ACCEPT) {
+          currentNode = node;
           rebuildStack(currentNode);
           return currentNode;
         }
 
-        sibling = findPreviousSiblingOf(sibling);
+        // Continue from the previous sibling of wherever node ended up.
+        sibling = findPreviousSiblingOf(node);
       }
 
-      // No previous sibling found, go to parent
+      // No more siblings — move to the parent.
       const parent = getLogicalParent(node);
-      if (!parent || parent === root.parentNode) break;
-
-      if (parent === root) {
-        // root is as far up as we go; only return it if acceptable
-        if (isVisible(parent) && accept(parent) === NodeFilter.FILTER_ACCEPT) {
+      if (!parent || parent === root) {
+        // If parent is root, check if root is acceptable.
+        if (parent === root && isVisible(parent) && accept(parent) === NodeFilter.FILTER_ACCEPT) {
           currentNode = parent;
           rebuildStack(currentNode);
           return currentNode;
@@ -309,14 +269,13 @@ export default function createTreeWalker(root, whatToShow = NodeFilter.SHOW_ALL,
         return null;
       }
 
-      if (isVisible(parent) && accept(parent) === NodeFilter.FILTER_ACCEPT) {
-        currentNode = parent;
+      node = parent;
+
+      if (isVisible(node) && accept(node) === NodeFilter.FILTER_ACCEPT) {
+        currentNode = node;
         rebuildStack(currentNode);
         return currentNode;
       }
-
-      // Parent is skipped/invisible, continue looking backwards from parent
-      node = parent;
     }
 
     return null;
