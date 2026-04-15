@@ -1685,6 +1685,135 @@ describe("filter that throws an exception", () => {
   });
 });
 
+describe("parentNode() stopping at root when root is inside a shadow DOM", () => {
+  // When the walker's root is itself inside a shadow tree, parentNode()
+  // must not escape past root — even though getLogicalParent() would
+  // normally cross the shadow boundary.
+
+  it("parentNode returns null when currentNode is at root (root is in shadow tree)", () => {
+    const outer = document.createElement("div");
+    outer.id = "outer";
+    const host = document.createElement("div");
+    host.id = "host";
+    outer.appendChild(host);
+    const shadow = host.attachShadow({ mode: "open" });
+
+    // root lives inside the shadow tree
+    const root = document.createElement("div");
+    root.id = "root";
+    shadow.appendChild(root);
+
+    const child = document.createElement("span");
+    child.id = "child";
+    root.appendChild(child);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.nextNode(); // child
+    expect(walker.currentNode.id).toBe("child");
+
+    // parentNode should return root (the walker's root)
+    const parent = walker.parentNode();
+    expect(parent).toBe(root);
+
+    // another parentNode should return null — must not escape past root
+    expect(walker.parentNode()).toBeNull();
+    expect(walker.currentNode).toBe(root);
+  });
+
+  it("parentNode does not escape root into the host element", () => {
+    const outer = document.createElement("div");
+    outer.id = "outer";
+    const host = document.createElement("div");
+    host.id = "host";
+    outer.appendChild(host);
+    const shadow = host.attachShadow({ mode: "open" });
+
+    const root = document.createElement("div");
+    root.id = "root";
+    shadow.appendChild(root);
+
+    const child = document.createElement("span");
+    child.id = "child";
+    root.appendChild(child);
+
+    const grandchild = document.createElement("em");
+    grandchild.id = "grandchild";
+    child.appendChild(grandchild);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = grandchild;
+
+    // Walk all the way up
+    const p1 = walker.parentNode();
+    expect(p1?.id).toBe("child");
+
+    const p2 = walker.parentNode();
+    expect(p2).toBe(root);
+
+    // Must stop here — root is in a shadow tree but parentNode should not
+    // return the host or any node above root
+    const p3 = walker.parentNode();
+    expect(p3).toBeNull();
+    expect(walker.currentNode).toBe(root);
+  });
+
+  it("previousNode does not escape root into the shadow host", () => {
+    const outer = document.createElement("div");
+    outer.id = "outer";
+    const host = document.createElement("div");
+    host.id = "host";
+    outer.appendChild(host);
+    const shadow = host.attachShadow({ mode: "open" });
+
+    const root = document.createElement("div");
+    root.id = "root";
+    shadow.appendChild(root);
+
+    const child = document.createElement("span");
+    child.id = "child";
+    root.appendChild(child);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.nextNode(); // child
+
+    // previousNode from child should return root (if root is visible & accepted)
+    const prev = walker.previousNode();
+    expect(prev).toBe(root);
+
+    // another previousNode should return null — must not go to host
+    expect(walker.previousNode()).toBeNull();
+  });
+
+  it("nextNode and previousNode round-trip correctly when root is in shadow DOM", () => {
+    const host = document.createElement("div");
+    host.id = "host";
+    const shadow = host.attachShadow({ mode: "open" });
+
+    const root = document.createElement("div");
+    root.id = "root";
+    shadow.appendChild(root);
+
+    const a = document.createElement("span");
+    a.id = "a";
+    const b = document.createElement("span");
+    b.id = "b";
+    root.appendChild(a);
+    root.appendChild(b);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Forward
+    expect(walker.nextNode()?.id).toBe("a");
+    expect(walker.nextNode()?.id).toBe("b");
+    expect(walker.nextNode()).toBeNull();
+
+    // Backward
+    expect(walker.previousNode()?.id).toBe("a");
+    expect(walker.previousNode()).toBe(root);
+    expect(walker.previousNode()).toBeNull();
+  });
+});
+
 describe("deeply nested trees", () => {
   it("handles a deeply nested chain of elements", () => {
     const root = document.createElement("div");
