@@ -18,6 +18,9 @@
   "author": "Anton Lazarev <https://antonok.com>",
   "type": "module",
   "main": "src/index.js",
+  "files": [
+    "src"
+  ],
   "scripts": {
     "test": "vitest run"
   },
