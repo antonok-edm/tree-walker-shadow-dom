@@ -4764,3 +4764,160 @@ describe("native parity – DOM mutation during backward traversal", () => {
     expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
   });
 });
+
+describe("native parity – DOM mutation: stale deep ancestors in parentNode()", () => {
+  it("parentNode() reflects grandparent removal from the DOM", () => {
+    // Issue #1: parentNodeImpl() reads deep into the internal stack, but
+    // ensureStackFresh() only validates the immediate parent.  If a
+    // grandparent is removed from the tree, the stack contains a stale
+    // reference that parentNodeImpl() could return.
+    //
+    // Tree: root > b > b1 > b1i
+    // Navigate to b1i, then move b (grandparent of b1i) out of root.
+    // parentNode() should match the native walker's live-DOM behaviour.
+    const { root, a, b, b1, b1i } = buildWiderTree();
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Navigate both walkers to b1i (root -> a -> a1 -> a2 -> b -> b1 -> b1i)
+    for (let i = 0; i < 6; i++) {
+      nativeWalker.nextNode();
+      libWalker.nextNode();
+    }
+    // Verify we're at b1i
+    expect(nativeWalker.currentNode).toBe(b1i);
+    expect(libWalker.currentNode).toBe(b1i);
+
+    // Move grandparent 'b' to a detached node (out of root's subtree).
+    // b1 and b1i stay inside b, but b is no longer under root.
+    const detached = document.createElement("div");
+    detached.appendChild(b);
+
+    // parentNode() should walk the live DOM.
+    // Native walker will see that b is no longer under root.
+    const nativeParent = nativeWalker.parentNode();
+    const libParent = libWalker.parentNode();
+    expect(libParent?.id ?? null).toBe(nativeParent?.id ?? null);
+
+    // Continue calling parentNode() to walk up the entire ancestor chain
+    const nativeParent2 = nativeWalker.parentNode();
+    const libParent2 = libWalker.parentNode();
+    expect(libParent2?.id ?? null).toBe(nativeParent2?.id ?? null);
+  });
+
+  it("parentNode() reflects grandparent moved to different subtree", () => {
+    // Navigate to b1i, then move 'b' (grandparent) under 'a' instead of root.
+    // parentNode() chain should reflect the new position.
+    const { root, a, b, b1, b1i } = buildWiderTree();
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Navigate both walkers to b1i
+    for (let i = 0; i < 6; i++) {
+      nativeWalker.nextNode();
+      libWalker.nextNode();
+    }
+    expect(nativeWalker.currentNode).toBe(b1i);
+    expect(libWalker.currentNode).toBe(b1i);
+
+    // Move 'b' under 'a' — b is still in root's subtree but at a different
+    // position.  The grandparent chain is now: b1i -> b1 -> b -> a -> root.
+    a.appendChild(b);
+
+    // Collect parentNode() results until null
+    const nativeAncestors = [];
+    const libAncestors = [];
+    let n;
+    while ((n = nativeWalker.parentNode()) !== null) nativeAncestors.push(n.id);
+    while ((n = libWalker.parentNode()) !== null) libAncestors.push(n.id);
+    expect(libAncestors).toEqual(nativeAncestors);
+  });
+
+  it("parentNode() skips stale grandparent when filter SKIPs the immediate parent", () => {
+    // The core bug: ensureStackFresh() only validates the immediate parent
+    // of currentNode, so if that parent hasn't moved but a deeper ancestor
+    // has, the stack is stale and parentNodeImpl() reads stale entries.
+    //
+    // By using a filter that SKIPs the immediate parent (b1), parentNode()
+    // must look deeper in the stack where the stale grandparent (b) lives.
+    const { root, a, b, b1, b1i } = buildWiderTree();
+
+    const filter = (node) => {
+      if (node.id === "b1") return NodeFilter.FILTER_SKIP;
+      return NodeFilter.FILTER_ACCEPT;
+    };
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    // Navigate to b1i.  With b1 SKIPped, traversal order is:
+    // root -> a -> a1 -> a2 -> b -> b1i -> c
+    for (let i = 0; i < 5; i++) {
+      nativeWalker.nextNode();
+      libWalker.nextNode();
+    }
+    expect(nativeWalker.currentNode).toBe(b1i);
+    expect(libWalker.currentNode).toBe(b1i);
+
+    // Move b1 (with b1i inside) from b to a.
+    // ensureStackFresh() sees b1i.parentNode === b1 (unchanged), so it
+    // does NOT rebuild.  But the stack still references b as grandparent.
+    // Live DOM: root > a > b1 > b1i.
+    a.appendChild(b1);
+
+    // Native walker walks the live DOM: skips b1 (SKIP), returns 'a'.
+    // Bug: lib returns 'b' (stale stack entry) instead of 'a'.
+    const nativeParent = nativeWalker.parentNode();
+    const libParent = libWalker.parentNode();
+    expect(libParent?.id ?? null).toBe(nativeParent?.id ?? null);
+  });
+
+  it("parentNode() ancestor chain is correct after grandparent moved with SKIP filter", () => {
+    // Same setup as above, but verify the full ancestor chain.
+    const { root, a, b, b1, b1i } = buildWiderTree();
+
+    const filter = (node) => {
+      if (node.id === "b1") return NodeFilter.FILTER_SKIP;
+      return NodeFilter.FILTER_ACCEPT;
+    };
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    for (let i = 0; i < 5; i++) {
+      nativeWalker.nextNode();
+      libWalker.nextNode();
+    }
+    expect(nativeWalker.currentNode).toBe(b1i);
+    expect(libWalker.currentNode).toBe(b1i);
+
+    // Move b1 (with b1i) under a.
+    a.appendChild(b1);
+
+    // Collect full parentNode() chain.
+    // Native: a -> root -> null.
+    // Bug would produce: b -> root -> null (stale).
+    const nativeAncestors = [];
+    const libAncestors = [];
+    let n;
+    while ((n = nativeWalker.parentNode()) !== null) nativeAncestors.push(n.id);
+    while ((n = libWalker.parentNode()) !== null) libAncestors.push(n.id);
+    expect(libAncestors).toEqual(nativeAncestors);
+  });
+});

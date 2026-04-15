@@ -116,20 +116,22 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
   }
 
   // Check whether the live DOM still connects currentNode to the stack.
-  // If currentNode was removed (detached), rebuild the stack so that
-  // subsequent navigation operates from its actual (disconnected) position,
-  // matching the native TreeWalker's live-DOM behaviour.
+  // If any ancestor in the stack no longer matches the live DOM, rebuild the
+  // stack so that subsequent navigation operates from the actual DOM position.
   function ensureStackFresh() {
     if (stack.length < 2) return;
-    // The top of the stack should be currentNode.  Verify that the parent
-    // frame's node is still the logical parent of currentNode.
+    // The top of the stack should be currentNode.
     const topNode = stack[stack.length - 1].node;
     if (topNode !== currentNode) return; // stack was already adjusted
-    const parentFrame = stack[stack.length - 2];
-    const liveParent = getLogicalParent(currentNode);
-    if (liveParent !== parentFrame.node) {
-      // currentNode has been moved or removed — rebuild from the live DOM.
-      rebuildStack(currentNode);
+    // Validate every parent-child link in the stack from top to bottom.
+    // If any frame's node no longer has the expected logical parent, the
+    // stack is stale and must be rebuilt.
+    for (let i = stack.length - 1; i >= 1; i--) {
+      const liveParent = getLogicalParent(stack[i].node);
+      if (liveParent !== stack[i - 1].node) {
+        rebuildStack(currentNode);
+        return;
+      }
     }
   }
 
