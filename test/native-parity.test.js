@@ -299,6 +299,58 @@ describe("native parity – whatToShow filtering", () => {
     expect(lib).toEqual([]);
   });
 
+  it("explicit undefined whatToShow defaults to SHOW_ALL", () => {
+    const { root } = buildSimpleTree();
+    // Per Web IDL, an optional parameter with a default value treats explicit
+    // `undefined` the same as omitting the argument — the default is used.
+    const nativeWalker = document.createTreeWalker(root, undefined);
+    const libWalker = createTreeWalker(root, undefined);
+    expect(collectAll(libWalker)).toEqual(collectAll(nativeWalker));
+    expect(libWalker.whatToShow).toBe(nativeWalker.whatToShow);
+  });
+
+  it("explicit null whatToShow is coerced to 0 (show nothing)", () => {
+    const { root } = buildSimpleTree();
+    const nativeWalker = document.createTreeWalker(root, null);
+    const libWalker = createTreeWalker(root, null);
+    expect(collectAll(libWalker)).toEqual(collectAll(nativeWalker));
+    expect(libWalker.whatToShow).toBe(nativeWalker.whatToShow);
+  });
+
+  it("boolean true whatToShow is coerced to 1 (SHOW_ELEMENT)", () => {
+    const { root } = buildSimpleTree();
+    const nativeWalker = document.createTreeWalker(root, true);
+    const libWalker = createTreeWalker(root, true);
+    expect(collectAll(libWalker)).toEqual(collectAll(nativeWalker));
+    expect(libWalker.whatToShow).toBe(nativeWalker.whatToShow);
+  });
+
+  it("string whatToShow is coerced via ToUint32", () => {
+    const { root } = buildSimpleTree();
+    const nativeWalker = document.createTreeWalker(root, "5");
+    const libWalker = createTreeWalker(root, "5");
+    expect(collectAll(libWalker)).toEqual(collectAll(nativeWalker));
+    expect(libWalker.whatToShow).toBe(nativeWalker.whatToShow);
+  });
+
+  it("float whatToShow is truncated to integer", () => {
+    const { root } = buildSimpleTree();
+    // 1.9 should truncate to 1 (SHOW_ELEMENT)
+    const nativeWalker = document.createTreeWalker(root, 1.9);
+    const libWalker = createTreeWalker(root, 1.9);
+    expect(collectAll(libWalker)).toEqual(collectAll(nativeWalker));
+    expect(libWalker.whatToShow).toBe(nativeWalker.whatToShow);
+  });
+
+  it("negative whatToShow is converted via ToUint32", () => {
+    const { root } = buildSimpleTree();
+    // -1 >>> 0 === 0xFFFFFFFF (SHOW_ALL)
+    const nativeWalker = document.createTreeWalker(root, -1);
+    const libWalker = createTreeWalker(root, -1);
+    expect(collectAll(libWalker)).toEqual(collectAll(nativeWalker));
+    expect(libWalker.whatToShow).toBe(nativeWalker.whatToShow);
+  });
+
   it("SHOW_ELEMENT still descends through invisible text nodes", () => {
     // Elements nested under text-only-visible parents still appear
     const root = document.createElement("div");

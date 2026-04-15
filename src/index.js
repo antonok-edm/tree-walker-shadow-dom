@@ -2,9 +2,16 @@ function isNode(value) {
   return value != null && typeof value === "object" && typeof value.nodeType === "number";
 }
 
-export default function createTreeWalker(root, whatToShow = NodeFilter.SHOW_ALL, filter = null) {
+export default function createTreeWalker(root, whatToShow, filter = null) {
   if (!isNode(root)) {
     throw new TypeError("Failed to execute 'createTreeWalker': parameter 1 is not of type 'Node'.");
+  }
+
+  // Coerce whatToShow to an unsigned long (Web IDL ToUint32)
+  if (whatToShow === undefined) {
+    whatToShow = NodeFilter.SHOW_ALL;
+  } else {
+    whatToShow = whatToShow >>> 0;
   }
 
   function accept(node) {
