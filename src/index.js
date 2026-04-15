@@ -229,6 +229,7 @@ export default function createTreeWalker(root, whatToShow = NodeFilter.SHOW_ALL,
 
         // Try to descend to last inclusive descendant
         let candidate = sibling;
+        let candidateDecision = decision; // reuse the decision from the sibling check above
         let descended = true;
         while (descended) {
           descended = false;
@@ -239,13 +240,14 @@ export default function createTreeWalker(root, whatToShow = NodeFilter.SHOW_ALL,
             const childDecision = childVisible ? accept(child) : NodeFilter.FILTER_ACCEPT;
             if (childDecision === NodeFilter.FILTER_REJECT) continue;
             candidate = child;
+            candidateDecision = childDecision;
             descended = true;
             break; // found last acceptable child, try to descend further
           }
         }
 
         // candidate is now the deepest last descendant (or sibling itself)
-        if (isVisible(candidate) && accept(candidate) === NodeFilter.FILTER_ACCEPT) {
+        if (isVisible(candidate) && candidateDecision === NodeFilter.FILTER_ACCEPT) {
           currentNode = candidate;
           rebuildStack(currentNode);
           return currentNode;
@@ -426,7 +428,12 @@ export default function createTreeWalker(root, whatToShow = NodeFilter.SHOW_ALL,
       const parent = getLogicalParent(node);
       if (!parent || parent === root) break;
 
-      // If parent was FILTER_SKIP, its siblings are our potential siblings
+      // Only walk up through SKIP/invisible parents.
+      // If the parent is ACCEPT, the current node has no next sibling.
+      const parentVisible = isVisible(parent);
+      const parentDecision = parentVisible ? accept(parent) : NodeFilter.FILTER_SKIP;
+      if (parentVisible && parentDecision === NodeFilter.FILTER_ACCEPT) break;
+
       node = parent;
     }
 
@@ -469,6 +476,12 @@ export default function createTreeWalker(root, whatToShow = NodeFilter.SHOW_ALL,
       // Walk up to parent
       const parent = getLogicalParent(node);
       if (!parent || parent === root) break;
+
+      // Only walk up through SKIP/invisible parents.
+      // If the parent is ACCEPT, the current node has no previous sibling.
+      const parentVisible = isVisible(parent);
+      const parentDecision = parentVisible ? accept(parent) : NodeFilter.FILTER_SKIP;
+      if (parentVisible && parentDecision === NodeFilter.FILTER_ACCEPT) break;
 
       node = parent;
     }

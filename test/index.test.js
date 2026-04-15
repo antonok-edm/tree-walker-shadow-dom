@@ -343,6 +343,169 @@ describe("shadow DOM traversal", () => {
   });
 });
 
+describe("shadow DOM navigation methods", () => {
+  it("firstChild descends into shadow root", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild = document.createElement("span");
+    shadowChild.id = "shadow-child";
+    shadow.appendChild(shadowChild);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.firstChild(); // host
+    const result = walker.firstChild(); // should enter shadow
+    expect(result?.id).toBe("shadow-child");
+  });
+
+  it("parentNode from shadow child returns host", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild = document.createElement("span");
+    shadowChild.id = "shadow-child";
+    shadow.appendChild(shadowChild);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.nextNode(); // host
+    walker.nextNode(); // shadow-child
+    expect(walker.currentNode.id).toBe("shadow-child");
+
+    const result = walker.parentNode();
+    expect(result?.id).toBe("host");
+  });
+
+  it("lastChild reaches into shadow root", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild = document.createElement("span");
+    shadowChild.id = "shadow-child";
+    shadow.appendChild(shadowChild);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.firstChild(); // host
+    const result = walker.lastChild(); // shadow-child (last child of host)
+    expect(result?.id).toBe("shadow-child");
+  });
+
+  it("nextSibling between light and shadow children", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+
+    const lightChild = document.createElement("span");
+    lightChild.id = "light";
+    host.appendChild(lightChild);
+
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild = document.createElement("span");
+    shadowChild.id = "shadow";
+    shadow.appendChild(shadowChild);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.nextNode(); // host
+    walker.nextNode(); // light (first in document order)
+    expect(walker.currentNode.id).toBe("light");
+
+    const result = walker.nextSibling();
+    expect(result?.id).toBe("shadow");
+  });
+
+  it("previousSibling between shadow and light children", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+
+    const lightChild = document.createElement("span");
+    lightChild.id = "light";
+    host.appendChild(lightChild);
+
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild = document.createElement("span");
+    shadowChild.id = "shadow";
+    shadow.appendChild(shadowChild);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.nextNode(); // host
+    walker.nextNode(); // light
+    walker.nextNode(); // shadow
+    expect(walker.currentNode.id).toBe("shadow");
+
+    const result = walker.previousSibling();
+    expect(result?.id).toBe("light");
+  });
+
+  it("previousNode across shadow boundary", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild = document.createElement("span");
+    shadowChild.id = "shadow-child";
+    shadow.appendChild(shadowChild);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.nextNode(); // host
+    walker.nextNode(); // shadow-child
+
+    const result = walker.previousNode();
+    expect(result?.id).toBe("host");
+  });
+
+  it("currentNode setter to shadow child rebuilds stack correctly", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+    const shadow = host.attachShadow({ mode: "open" });
+    const sc1 = document.createElement("span");
+    sc1.id = "sc1";
+    const sc2 = document.createElement("span");
+    sc2.id = "sc2";
+    shadow.appendChild(sc1);
+    shadow.appendChild(sc2);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = sc1;
+
+    // nextNode from sc1 should be sc2
+    const result = walker.nextNode();
+    expect(result?.id).toBe("sc2");
+  });
+
+  it("currentNode setter to nested shadow child then parentNode", () => {
+    const root = document.createElement("div");
+    const outerHost = document.createElement("div");
+    outerHost.id = "outer-host";
+    root.appendChild(outerHost);
+    const outerShadow = outerHost.attachShadow({ mode: "open" });
+    const innerHost = document.createElement("div");
+    innerHost.id = "inner-host";
+    outerShadow.appendChild(innerHost);
+    const innerShadow = innerHost.attachShadow({ mode: "open" });
+    const deep = document.createElement("span");
+    deep.id = "deep";
+    innerShadow.appendChild(deep);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = deep;
+
+    // parentNode should navigate up through shadow boundaries
+    const result = walker.parentNode();
+    expect(result?.id).toBe("inner-host");
+  });
+});
+
 describe("navigation methods", () => {
   describe("currentNode", () => {
     it("starts at the root", () => {

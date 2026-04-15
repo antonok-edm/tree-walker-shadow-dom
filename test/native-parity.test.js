@@ -1346,3 +1346,1030 @@ describe("native parity – complex tree structures", () => {
     expect(lib.every((n) => n.textContent.includes("o"))).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------
+// nextSibling / previousSibling – parent walk-up behaviour
+// ---------------------------------------------------------------------------
+
+describe("native parity – nextSibling()", () => {
+  it("returns null when only child of ACCEPT parent", () => {
+    //   root > parent(ACCEPT) > child(ACCEPT)
+    //   root > uncle(ACCEPT)
+    // nextSibling from child should be null — parent is ACCEPT so
+    // we must not "escape" through it to reach uncle.
+    const root = document.createElement("div");
+    const parent = document.createElement("div");
+    parent.id = "parent";
+    const child = document.createElement("span");
+    child.id = "child";
+    parent.appendChild(child);
+    const uncle = document.createElement("div");
+    uncle.id = "uncle";
+    root.appendChild(parent);
+    root.appendChild(uncle);
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    nativeWalker.firstChild(); // parent
+    nativeWalker.firstChild(); // child
+    libWalker.firstChild();
+    libWalker.firstChild();
+
+    expect(nativeWalker.currentNode.id).toBe("child");
+    expect(libWalker.currentNode.id).toBe("child");
+
+    const nativeResult = nativeWalker.nextSibling();
+    const libResult = libWalker.nextSibling();
+
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+
+  it("returns null when last of multiple children of ACCEPT parent", () => {
+    const root = document.createElement("div");
+    const parent = document.createElement("div");
+    parent.id = "parent";
+    const child1 = document.createElement("span");
+    child1.id = "child1";
+    const child2 = document.createElement("span");
+    child2.id = "child2";
+    parent.appendChild(child1);
+    parent.appendChild(child2);
+    const uncle = document.createElement("div");
+    uncle.id = "uncle";
+    root.appendChild(parent);
+    root.appendChild(uncle);
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    nativeWalker.firstChild(); // parent
+    nativeWalker.firstChild(); // child1
+    nativeWalker.nextSibling(); // child2
+    libWalker.firstChild();
+    libWalker.firstChild();
+    libWalker.nextSibling();
+
+    expect(nativeWalker.currentNode.id).toBe("child2");
+    expect(libWalker.currentNode.id).toBe("child2");
+
+    const nativeResult = nativeWalker.nextSibling();
+    const libResult = libWalker.nextSibling();
+
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+
+  it("escapes through SKIP parent to reach uncle", () => {
+    const root = document.createElement("div");
+    const parent = document.createElement("div");
+    parent.id = "parent";
+    const child = document.createElement("span");
+    child.id = "child";
+    parent.appendChild(child);
+    const uncle = document.createElement("div");
+    uncle.id = "uncle";
+    root.appendChild(parent);
+    root.appendChild(uncle);
+
+    const filter = {
+      acceptNode(node) {
+        return node.id === "parent"
+          ? NodeFilter.FILTER_SKIP
+          : NodeFilter.FILTER_ACCEPT;
+      },
+    };
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+    const libWalker = createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+
+    nativeWalker.firstChild(); // child (parent is skipped)
+    libWalker.firstChild();
+
+    expect(nativeWalker.currentNode.id).toBe("child");
+    expect(libWalker.currentNode.id).toBe("child");
+
+    const nativeResult = nativeWalker.nextSibling();
+    const libResult = libWalker.nextSibling();
+
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+
+  it("returns null when only child of REJECT parent", () => {
+    const root = document.createElement("div");
+    const parent = document.createElement("div");
+    parent.id = "parent";
+    const child = document.createElement("span");
+    child.id = "child";
+    parent.appendChild(child);
+    const uncle = document.createElement("div");
+    uncle.id = "uncle";
+    root.appendChild(parent);
+    root.appendChild(uncle);
+
+    const filter = {
+      acceptNode(node) {
+        return node.id === "parent"
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_ACCEPT;
+      },
+    };
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+    const libWalker = createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+
+    // Position directly at child (nextNode won't reach it since parent is
+    // REJECT, so use the currentNode setter).
+    nativeWalker.currentNode = child;
+    libWalker.currentNode = child;
+
+    const nativeResult = nativeWalker.nextSibling();
+    const libResult = libWalker.nextSibling();
+
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+});
+
+describe("native parity – previousSibling()", () => {
+  it("returns null when only child of ACCEPT parent", () => {
+    const root = document.createElement("div");
+    const uncle = document.createElement("div");
+    uncle.id = "uncle";
+    const parent = document.createElement("div");
+    parent.id = "parent";
+    const child = document.createElement("span");
+    child.id = "child";
+    parent.appendChild(child);
+    root.appendChild(uncle);
+    root.appendChild(parent);
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Navigate to child
+    nativeWalker.nextNode(); // uncle
+    nativeWalker.nextNode(); // parent
+    nativeWalker.nextNode(); // child
+    libWalker.nextNode();
+    libWalker.nextNode();
+    libWalker.nextNode();
+
+    expect(nativeWalker.currentNode.id).toBe("child");
+    expect(libWalker.currentNode.id).toBe("child");
+
+    const nativeResult = nativeWalker.previousSibling();
+    const libResult = libWalker.previousSibling();
+
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+
+  it("returns null when first of multiple children of ACCEPT parent", () => {
+    const root = document.createElement("div");
+    const uncle = document.createElement("div");
+    uncle.id = "uncle";
+    const parent = document.createElement("div");
+    parent.id = "parent";
+    const child1 = document.createElement("span");
+    child1.id = "child1";
+    const child2 = document.createElement("span");
+    child2.id = "child2";
+    parent.appendChild(child1);
+    parent.appendChild(child2);
+    root.appendChild(uncle);
+    root.appendChild(parent);
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Navigate to child1
+    nativeWalker.nextNode(); // uncle
+    nativeWalker.nextNode(); // parent
+    nativeWalker.nextNode(); // child1
+    libWalker.nextNode();
+    libWalker.nextNode();
+    libWalker.nextNode();
+
+    expect(nativeWalker.currentNode.id).toBe("child1");
+    expect(libWalker.currentNode.id).toBe("child1");
+
+    const nativeResult = nativeWalker.previousSibling();
+    const libResult = libWalker.previousSibling();
+
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+
+  it("escapes through SKIP parent to reach uncle", () => {
+    const root = document.createElement("div");
+    const uncle = document.createElement("div");
+    uncle.id = "uncle";
+    const parent = document.createElement("div");
+    parent.id = "parent";
+    const child = document.createElement("span");
+    child.id = "child";
+    parent.appendChild(child);
+    root.appendChild(uncle);
+    root.appendChild(parent);
+
+    const filter = {
+      acceptNode(node) {
+        return node.id === "parent"
+          ? NodeFilter.FILTER_SKIP
+          : NodeFilter.FILTER_ACCEPT;
+      },
+    };
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+    const libWalker = createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+
+    // Walk to child (parent is skipped)
+    nativeWalker.nextNode(); // uncle
+    nativeWalker.nextNode(); // child (parent skipped)
+    libWalker.nextNode();
+    libWalker.nextNode();
+
+    expect(nativeWalker.currentNode.id).toBe("child");
+    expect(libWalker.currentNode.id).toBe("child");
+
+    const nativeResult = nativeWalker.previousSibling();
+    const libResult = libWalker.previousSibling();
+
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// previousNode – filter call count
+// ---------------------------------------------------------------------------
+
+describe("native parity – previousNode()", () => {
+  it("calls the filter the same number of times as native", () => {
+    const root = document.createElement("div");
+    const a = document.createElement("span");
+    a.id = "a";
+    const b = document.createElement("span");
+    b.id = "b";
+    root.appendChild(a);
+    root.appendChild(b);
+
+    let nativeCount = 0;
+    let libCount = 0;
+
+    const nativeFilter = {
+      acceptNode() {
+        nativeCount++;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    };
+    const libFilter = {
+      acceptNode() {
+        libCount++;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    };
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      nativeFilter,
+    );
+    const libWalker = createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      libFilter,
+    );
+
+    // Walk forward to b
+    nativeWalker.nextNode(); // a
+    nativeWalker.nextNode(); // b
+    libWalker.nextNode();
+    libWalker.nextNode();
+
+    // Reset counters, then walk backward one step
+    nativeCount = 0;
+    libCount = 0;
+
+    nativeWalker.previousNode();
+    libWalker.previousNode();
+
+    expect(libCount).toBe(nativeCount);
+  });
+
+  it("returns root from the first child", () => {
+    // The native TreeWalker (at least in jsdom) returns root from
+    // previousNode when currentNode is root's first child.
+    const root = document.createElement("div");
+    root.id = "root";
+    const child = document.createElement("span");
+    child.id = "child";
+    root.appendChild(child);
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    nativeWalker.nextNode(); // child
+    libWalker.nextNode();
+
+    const nativeResult = nativeWalker.previousNode();
+    const libResult = libWalker.previousNode();
+
+    expect(libResult).toBe(nativeResult);
+  });
+
+  it("returns root from the first child with SHOW_ALL", () => {
+    const root = document.createElement("div");
+    root.id = "root";
+    const text = document.createTextNode("hello");
+    root.appendChild(text);
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ALL);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ALL);
+
+    nativeWalker.nextNode(); // text
+    libWalker.nextNode();
+
+    const nativeResult = nativeWalker.previousNode();
+    const libResult = libWalker.previousNode();
+
+    expect(libResult).toBe(nativeResult);
+  });
+
+  it("descent stops at REJECT last child and returns sibling's descendant", () => {
+    // sib has children [b-c1(ACCEPT), b-c2(REJECT)]
+    // previousNode from the node after sib should correctly skip b-c2
+    // and find b-c1.
+    const root = document.createElement("div");
+    const b = document.createElement("div");
+    b.id = "b";
+    const bc1 = document.createElement("span");
+    bc1.id = "b-c1";
+    const bc2 = document.createElement("span");
+    bc2.id = "b-c2";
+    b.appendChild(bc1);
+    b.appendChild(bc2);
+    const c = document.createElement("div");
+    c.id = "c";
+    root.appendChild(b);
+    root.appendChild(c);
+
+    const filter = {
+      acceptNode(node) {
+        return node.id === "b-c2"
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_ACCEPT;
+      },
+    };
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+    const libWalker = createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+
+    nativeWalker.currentNode = c;
+    libWalker.currentNode = c;
+
+    const nativeResult = nativeWalker.previousNode();
+    const libResult = libWalker.previousNode();
+
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+
+  it("descent with REJECT last child that has its own children", () => {
+    // sib > [A(ACCEPT), B(REJECT, has child B1(ACCEPT))]
+    // B is rejected so B1 is pruned; previousNode should return A.
+    const root = document.createElement("div");
+    const sib = document.createElement("div");
+    sib.id = "sib";
+    const a = document.createElement("span");
+    a.id = "a";
+    const b = document.createElement("div");
+    b.id = "b";
+    const b1 = document.createElement("em");
+    b1.id = "b1";
+    b.appendChild(b1);
+    sib.appendChild(a);
+    sib.appendChild(b);
+    const target = document.createElement("div");
+    target.id = "target";
+    root.appendChild(sib);
+    root.appendChild(target);
+
+    const filter = {
+      acceptNode(node) {
+        return node.id === "b"
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_ACCEPT;
+      },
+    };
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+    const libWalker = createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+
+    nativeWalker.currentNode = target;
+    libWalker.currentNode = target;
+
+    const nativeResult = nativeWalker.previousNode();
+    const libResult = libWalker.previousNode();
+
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+
+  it("descent through SKIP child to find deeper ACCEPT grandchild", () => {
+    // sib > [A(ACCEPT), B(SKIP, has child B1(ACCEPT))]
+    // B is SKIP so descent continues into B; B1 is the deepest last
+    // descendant and is ACCEPT.
+    const root = document.createElement("div");
+    const sib = document.createElement("div");
+    sib.id = "sib";
+    const a = document.createElement("span");
+    a.id = "a";
+    const b = document.createElement("div");
+    b.id = "b";
+    const b1 = document.createElement("em");
+    b1.id = "b1";
+    b.appendChild(b1);
+    sib.appendChild(a);
+    sib.appendChild(b);
+    const target = document.createElement("div");
+    target.id = "target";
+    root.appendChild(sib);
+    root.appendChild(target);
+
+    const filter = {
+      acceptNode(node) {
+        return node.id === "b"
+          ? NodeFilter.FILTER_SKIP
+          : NodeFilter.FILTER_ACCEPT;
+      },
+    };
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+    const libWalker = createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+
+    nativeWalker.currentNode = target;
+    libWalker.currentNode = target;
+
+    const nativeResult = nativeWalker.previousNode();
+    const libResult = libWalker.previousNode();
+
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+
+  it("descent with REJECT grandchild during descent through SKIP child", () => {
+    // sib > C(SKIP) > [G1(ACCEPT), G2(REJECT)]
+    // Descent enters C (SKIP), tries G2 (REJECT, stops), falls to G1
+    // (ACCEPT).
+    const root = document.createElement("div");
+    const sib = document.createElement("div");
+    sib.id = "sib";
+    const c = document.createElement("div");
+    c.id = "c";
+    const g1 = document.createElement("span");
+    g1.id = "g1";
+    const g2 = document.createElement("span");
+    g2.id = "g2";
+    c.appendChild(g1);
+    c.appendChild(g2);
+    sib.appendChild(c);
+    const target = document.createElement("div");
+    target.id = "target";
+    root.appendChild(sib);
+    root.appendChild(target);
+
+    const filter = {
+      acceptNode(node) {
+        if (node.id === "c") return NodeFilter.FILTER_SKIP;
+        if (node.id === "g2") return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    };
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+    const libWalker = createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+
+    nativeWalker.currentNode = target;
+    libWalker.currentNode = target;
+
+    const nativeResult = nativeWalker.previousNode();
+    const libResult = libWalker.previousNode();
+
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+
+  it("descent with SKIP node whose children are all REJECT", () => {
+    // sib(ACCEPT) > C(SKIP) > [G1(REJECT), G2(REJECT)]
+    // No acceptable descendant in C, so sib itself should be returned.
+    const root = document.createElement("div");
+    const sib = document.createElement("div");
+    sib.id = "sib";
+    const c = document.createElement("div");
+    c.id = "c";
+    const g1 = document.createElement("span");
+    g1.id = "g1";
+    const g2 = document.createElement("span");
+    g2.id = "g2";
+    c.appendChild(g1);
+    c.appendChild(g2);
+    sib.appendChild(c);
+    const target = document.createElement("div");
+    target.id = "target";
+    root.appendChild(sib);
+    root.appendChild(target);
+
+    const filter = {
+      acceptNode(node) {
+        if (node.id === "c") return NodeFilter.FILTER_SKIP;
+        if (node.id === "g1" || node.id === "g2")
+          return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    };
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+    const libWalker = createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+
+    nativeWalker.currentNode = target;
+    libWalker.currentNode = target;
+
+    const nativeResult = nativeWalker.previousNode();
+    const libResult = libWalker.previousNode();
+
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+
+  it("descent with SKIP and REJECT at multiple levels", () => {
+    // sib > A(SKIP) > B(SKIP) > [C1(ACCEPT), C2(REJECT)]
+    const root = document.createElement("div");
+    const sib = document.createElement("div");
+    sib.id = "sib";
+    const a = document.createElement("div");
+    a.id = "a";
+    const b = document.createElement("div");
+    b.id = "b";
+    const c1 = document.createElement("span");
+    c1.id = "c1";
+    const c2 = document.createElement("span");
+    c2.id = "c2";
+    b.appendChild(c1);
+    b.appendChild(c2);
+    a.appendChild(b);
+    sib.appendChild(a);
+    const target = document.createElement("div");
+    target.id = "target";
+    root.appendChild(sib);
+    root.appendChild(target);
+
+    const filter = {
+      acceptNode(node) {
+        if (node.id === "a" || node.id === "b") return NodeFilter.FILTER_SKIP;
+        if (node.id === "c2") return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    };
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+    const libWalker = createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+
+    nativeWalker.currentNode = target;
+    libWalker.currentNode = target;
+
+    const nativeResult = nativeWalker.previousNode();
+    const libResult = libWalker.previousNode();
+
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+
+  it("previousNode with SKIP parent returns null", () => {
+    // root > wrapper(SKIP) > inner(ACCEPT)
+    // previousNode from inner: wrapper is SKIP (not acceptable), root is
+    // root, so result should match native.
+    const root = document.createElement("div");
+    root.id = "root";
+    const wrapper = document.createElement("div");
+    wrapper.id = "wrapper";
+    const inner = document.createElement("span");
+    inner.id = "inner";
+    wrapper.appendChild(inner);
+    root.appendChild(wrapper);
+
+    const filter = {
+      acceptNode(node) {
+        return node.id === "wrapper"
+          ? NodeFilter.FILTER_SKIP
+          : NodeFilter.FILTER_ACCEPT;
+      },
+    };
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+    const libWalker = createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+
+    nativeWalker.nextNode(); // inner (wrapper skipped)
+    libWalker.nextNode();
+
+    expect(nativeWalker.currentNode.id).toBe("inner");
+    expect(libWalker.currentNode.id).toBe("inner");
+
+    const nativeResult = nativeWalker.previousNode();
+    const libResult = libWalker.previousNode();
+
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+
+  it("full forward then backward walk with mixed SKIP and REJECT", () => {
+    const root = document.createElement("div");
+    const a = document.createElement("div");
+    a.id = "a";
+    const a1 = document.createElement("span");
+    a1.id = "a1";
+    const a2 = document.createElement("span");
+    a2.id = "a2";
+    a.appendChild(a1);
+    a.appendChild(a2);
+    const b = document.createElement("div");
+    b.id = "b";
+    const b1 = document.createElement("span");
+    b1.id = "b1";
+    const b2 = document.createElement("span");
+    b2.id = "b2";
+    const b2i = document.createElement("em");
+    b2i.id = "b2i";
+    b2.appendChild(b2i);
+    b.appendChild(b1);
+    b.appendChild(b2);
+    const c = document.createElement("div");
+    c.id = "c";
+    root.appendChild(a);
+    root.appendChild(b);
+    root.appendChild(c);
+
+    const filter = {
+      acceptNode(node) {
+        if (node.id === "b") return NodeFilter.FILTER_SKIP;
+        if (node.id === "a2") return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    };
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+    const libWalker = createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+
+    // Walk fully forward
+    const nFwd = [];
+    const lFwd = [];
+    let n;
+    while ((n = nativeWalker.nextNode()) !== null) nFwd.push(n.id);
+    while ((n = libWalker.nextNode()) !== null) lFwd.push(n.id);
+    expect(lFwd).toEqual(nFwd);
+
+    // Walk fully backward
+    const nBwd = [];
+    const lBwd = [];
+    while ((n = nativeWalker.previousNode()) !== null) nBwd.push(n.id);
+    while ((n = libWalker.previousNode()) !== null) lBwd.push(n.id);
+    expect(lBwd).toEqual(nBwd);
+  });
+
+  it("full forward then backward walk with SKIP parent", () => {
+    const root = document.createElement("div");
+    const a = document.createElement("div");
+    a.id = "a";
+    const b = document.createElement("div");
+    b.id = "b";
+    const c = document.createElement("div");
+    c.id = "c";
+    const c1 = document.createElement("span");
+    c1.id = "c1";
+    c.appendChild(c1);
+    root.appendChild(a);
+    root.appendChild(b);
+    root.appendChild(c);
+
+    const filter = {
+      acceptNode(node) {
+        return node.id === "b"
+          ? NodeFilter.FILTER_SKIP
+          : NodeFilter.FILTER_ACCEPT;
+      },
+    };
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+    const libWalker = createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+
+    // Walk fully forward
+    const nFwd = [];
+    const lFwd = [];
+    let n;
+    while ((n = nativeWalker.nextNode()) !== null) nFwd.push(n.id);
+    while ((n = libWalker.nextNode()) !== null) lFwd.push(n.id);
+    expect(lFwd).toEqual(nFwd);
+
+    // Walk fully backward
+    const nBwd = [];
+    const lBwd = [];
+    while ((n = nativeWalker.previousNode()) !== null) nBwd.push(n.id);
+    while ((n = libWalker.previousNode()) !== null) lBwd.push(n.id);
+    expect(lBwd).toEqual(nBwd);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// lastChild – native parity
+// ---------------------------------------------------------------------------
+
+describe("native parity – lastChild()", () => {
+  it("returns the last element child", () => {
+    const { root } = buildSimpleTree();
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    expect(libWalker.lastChild()?.id).toBe(nativeWalker.lastChild()?.id);
+  });
+
+  it("lastChild with FILTER_SKIP skips to descendants", () => {
+    //   root > a, b(SKIP) > b-inner
+    // lastChild of root: b is SKIP, so descend into b and find b-inner.
+    const root = document.createElement("div");
+    const a = document.createElement("div");
+    a.id = "a";
+    const b = document.createElement("div");
+    b.id = "b";
+    const bInner = document.createElement("span");
+    bInner.id = "b-inner";
+    b.appendChild(bInner);
+    root.appendChild(a);
+    root.appendChild(b);
+
+    const filter = {
+      acceptNode(node) {
+        return node.id === "b"
+          ? NodeFilter.FILTER_SKIP
+          : NodeFilter.FILTER_ACCEPT;
+      },
+    };
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+    const libWalker = createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+
+    const nativeResult = nativeWalker.lastChild();
+    const libResult = libWalker.lastChild();
+
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+
+  it("lastChild with FILTER_REJECT skips to previous sibling", () => {
+    //   root > a, b(REJECT) > b-inner
+    // lastChild of root: b is REJECT (prune subtree), try a → ACCEPT.
+    const root = document.createElement("div");
+    const a = document.createElement("div");
+    a.id = "a";
+    const b = document.createElement("div");
+    b.id = "b";
+    const bInner = document.createElement("span");
+    bInner.id = "b-inner";
+    b.appendChild(bInner);
+    root.appendChild(a);
+    root.appendChild(b);
+
+    const filter = {
+      acceptNode(node) {
+        return node.id === "b"
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_ACCEPT;
+      },
+    };
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+    const libWalker = createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+
+    const nativeResult = nativeWalker.lastChild();
+    const libResult = libWalker.lastChild();
+
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+
+  it("lastChild with SHOW_TEXT descends through invisible elements", () => {
+    const root = document.createElement("div");
+    const p = document.createElement("p");
+    const text = document.createTextNode("hello");
+    p.appendChild(text);
+    root.appendChild(p);
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_TEXT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_TEXT);
+
+    const nativeResult = nativeWalker.lastChild();
+    const libResult = libWalker.lastChild();
+
+    expect(libResult?.textContent ?? null).toBe(
+      nativeResult?.textContent ?? null,
+    );
+  });
+
+  it("lastChild then nextNode returns null at end of tree", () => {
+    const root = document.createElement("div");
+    const a = document.createElement("div");
+    a.id = "a";
+    const b = document.createElement("div");
+    b.id = "b";
+    const c = document.createElement("div");
+    c.id = "c";
+    root.appendChild(a);
+    root.appendChild(b);
+    root.appendChild(c);
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    nativeWalker.lastChild();
+    libWalker.lastChild();
+
+    expect(libWalker.nextNode()?.id ?? null).toBe(
+      nativeWalker.nextNode()?.id ?? null,
+    );
+  });
+
+  it("lastChild then previousNode walks backward", () => {
+    const root = document.createElement("div");
+    const a = document.createElement("div");
+    a.id = "a";
+    const b = document.createElement("div");
+    b.id = "b";
+    const c = document.createElement("div");
+    c.id = "c";
+    root.appendChild(a);
+    root.appendChild(b);
+    root.appendChild(c);
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    nativeWalker.lastChild();
+    libWalker.lastChild();
+
+    expect(libWalker.previousNode()?.id ?? null).toBe(
+      nativeWalker.previousNode()?.id ?? null,
+    );
+  });
+
+  it("lastChild then previousSibling walks to prior sibling", () => {
+    const root = document.createElement("div");
+    const a = document.createElement("div");
+    a.id = "a";
+    const b = document.createElement("div");
+    b.id = "b";
+    const c = document.createElement("div");
+    c.id = "c";
+    root.appendChild(a);
+    root.appendChild(b);
+    root.appendChild(c);
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    nativeWalker.lastChild();
+    libWalker.lastChild();
+
+    expect(libWalker.previousSibling()?.id ?? null).toBe(
+      nativeWalker.previousSibling()?.id ?? null,
+    );
+  });
+});
