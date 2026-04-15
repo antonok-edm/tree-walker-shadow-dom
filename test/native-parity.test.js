@@ -1560,7 +1560,7 @@ describe("native parity – nextSibling()", () => {
     expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
   });
 
-  it("returns null when only child of REJECT parent", () => {
+  it("escapes through REJECT parent to reach uncle", () => {
     const root = document.createElement("div");
     const parent = document.createElement("div");
     parent.id = "parent";
@@ -3013,11 +3013,12 @@ describe("currentNode set outside root subtree", () => {
 // ---------------------------------------------------------------------------
 
 describe("native parity – previousSibling() walking up through FILTER_REJECT parent", () => {
-  it("returns null when only child of REJECT parent (previousSibling)", () => {
+  it("escapes through REJECT parent to reach uncle (previousSibling)", () => {
     //   root > uncle, parent(REJECT) > child
-    // previousSibling from child should return null — REJECT parent stops
-    // the walk-up, same as ACCEPT. The walker must not escape through a
-    // REJECT parent to reach uncle.
+    // Per the DOM spec's "traverse siblings" algorithm, only FILTER_ACCEPT
+    // stops the walk-up. FILTER_REJECT is treated identically to
+    // FILTER_SKIP, so the walker escapes through the REJECT parent to
+    // reach uncle.
     const root = document.createElement("div");
     const uncle = document.createElement("div");
     uncle.id = "uncle";
