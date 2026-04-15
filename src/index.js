@@ -15,7 +15,9 @@ export default function createTreeWalker(root, whatToShow = NodeFilter.SHOW_ALL,
     if (result === true) return NodeFilter.FILTER_ACCEPT;
     if (result === false) return NodeFilter.FILTER_SKIP;
 
-    return result;
+    // Coerce to unsigned long, matching native TreeWalker behavior.
+    // This handles strings, floats, and other types.
+    return (Number(result) | 0) & 0x3;
   }
 
   function isVisible(node) {
@@ -91,23 +93,51 @@ export default function createTreeWalker(root, whatToShow = NodeFilter.SHOW_ALL,
   }
 
   function firstChild() {
-    const children = getChildren(currentNode);
+    const queue = [getChildren(currentNode)];
 
-    for (const node of children) {
-      if (accept(node) === NodeFilter.FILTER_REJECT) continue;
+    while (queue.length) {
+      const siblings = queue[queue.length - 1];
+      let found = false;
 
-      stack.push({
-        node,
-        children: getChildren(node),
-        index: -1
-      });
+      for (let i = 0; i < siblings.length; i++) {
+        const node = siblings[i];
 
-      if (
-        accept(node) === NodeFilter.FILTER_ACCEPT &&
-        isVisible(node)
-      ) {
-        currentNode = node;
-        return node;
+        let decision = NodeFilter.FILTER_ACCEPT;
+        const visible = isVisible(node);
+
+        if (visible) {
+          decision = accept(node);
+        }
+
+        if (decision === NodeFilter.FILTER_REJECT) continue;
+
+        if (visible && decision === NodeFilter.FILTER_ACCEPT) {
+          // Push a stack frame so parentNode() and subsequent nextNode()
+          // calls remain consistent.
+          stack.push({
+            node,
+            children: getChildren(node),
+            index: -1
+          });
+          currentNode = node;
+          return node;
+        }
+
+        // FILTER_SKIP or not visible — descend into this node's children
+        const grandchildren = getChildren(node);
+        if (grandchildren.length) {
+          // Continue searching depth-first: replace remaining siblings
+          // with grandchildren, then re-process from the start of the
+          // new level. Save remaining siblings to resume later.
+          siblings.splice(0, i + 1);
+          queue.push(grandchildren);
+          found = true;
+          break;
+        }
+      }
+
+      if (!found) {
+        queue.pop();
       }
     }
 
