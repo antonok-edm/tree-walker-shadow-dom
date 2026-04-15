@@ -790,6 +790,119 @@ describe("input validation", () => {
   });
 });
 
+describe("previousNode() with stateful filter across shadow boundary", () => {
+  it("returns the correct node when sibling has a SKIP descendant inside shadow DOM", () => {
+    // Tree with shadow DOM that triggers the walk-back path in
+    // previousNode():
+    //
+    //   root
+    //     └── host
+    //           ├── lightChild (light DOM)
+    //           └── [shadowRoot]
+    //                 ├── target (FILTER_ACCEPT)
+    //                 │     └── skipped (FILTER_SKIP, no children)
+    //                 └── start
+    //
+    // Starting from "start", previousNode() tries the previous sibling
+    // "target", calls accept(target), then descends into "skipped".
+    // The descent fails (SKIP with no children), so the walk-back loop
+    // runs and falls back to "target". A stateful filter tracks the
+    // sequence of nodes evaluated to verify correctness.
+
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+
+    // Light DOM child — present so the shadow boundary is meaningful
+    const lightChild = document.createElement("span");
+    lightChild.id = "light";
+    host.appendChild(lightChild);
+
+    const shadow = host.attachShadow({ mode: "open" });
+
+    const target = document.createElement("div");
+    target.id = "target";
+    shadow.appendChild(target);
+
+    const skipped = document.createElement("span");
+    skipped.id = "skipped";
+    target.appendChild(skipped);
+
+    const start = document.createElement("div");
+    start.id = "start";
+    shadow.appendChild(start);
+
+    // Stateful filter: records the order of nodes seen
+    const seen = [];
+    const filter = (node) => {
+      seen.push(node);
+      if (node.id === "skipped") return NodeFilter.FILTER_SKIP;
+      return NodeFilter.FILTER_ACCEPT;
+    };
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    // Navigate to "start" inside the shadow root
+    walker.currentNode = start;
+    seen.length = 0;
+
+    const result = walker.previousNode();
+
+    // previousNode should correctly return "target"
+    expect(result).toBe(target);
+
+    // The filter was invoked on both target and skipped during traversal
+    expect(seen).toContain(target);
+    expect(seen).toContain(skipped);
+  });
+
+  it("previousNode traverses backward through shadow DOM children with FILTER_SKIP", () => {
+    // Verify previousNode works correctly when a shadow child is SKIP
+    // and the previous sibling (in light DOM) should be returned.
+    //
+    //   root
+    //     └── host
+    //           ├── lightTarget (light DOM, FILTER_ACCEPT)
+    //           └── [shadowRoot]
+    //                 └── shadowSkipped (FILTER_SKIP)
+    //                 └── start (FILTER_ACCEPT)
+
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+
+    const lightTarget = document.createElement("span");
+    lightTarget.id = "light-target";
+    host.appendChild(lightTarget);
+
+    const shadow = host.attachShadow({ mode: "open" });
+
+    const shadowSkipped = document.createElement("div");
+    shadowSkipped.id = "shadow-skipped";
+    shadow.appendChild(shadowSkipped);
+
+    const start = document.createElement("div");
+    start.id = "start";
+    shadow.appendChild(start);
+
+    const filter = (node) => {
+      if (node.id === "shadow-skipped") return NodeFilter.FILTER_SKIP;
+      return NodeFilter.FILTER_ACCEPT;
+    };
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+    walker.currentNode = start;
+
+    const result = walker.previousNode();
+
+    // shadow-skipped is SKIP so it should be bypassed; the previous
+    // acceptable node in document order is light-target.
+    expect(result?.id).toBe("light-target");
+  });
+});
+
 describe("deeply nested trees", () => {
   it("handles a deeply nested chain of elements", () => {
     const root = document.createElement("div");

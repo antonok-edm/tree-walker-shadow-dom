@@ -1689,6 +1689,78 @@ describe("native parity – previousNode()", () => {
     expect(libCount).toBe(nativeCount);
   });
 
+  it("calls the filter the same number of times as native when falling back to sibling after SKIP descendant", () => {
+    // Tree that triggers the walk-back path in previousNode():
+    //
+    //   root
+    //     ├── target (FILTER_ACCEPT)
+    //     │     └── skipped (FILTER_SKIP, no children)
+    //     └── start (FILTER_ACCEPT)
+    //
+    // From "start", previousNode() evaluates "target" then descends
+    // into "skipped" (SKIP with no children). The descent fails, so
+    // the code falls back to "target" itself. The filter is called
+    // on "target" twice (once during sibling evaluation, once during
+    // fallback) — matching native TreeWalker behavior.
+
+    const root = document.createElement("div");
+
+    const target = document.createElement("div");
+    target.id = "target";
+    root.appendChild(target);
+
+    const skipped = document.createElement("span");
+    skipped.id = "skipped";
+    target.appendChild(skipped);
+
+    const start = document.createElement("div");
+    start.id = "start";
+    root.appendChild(start);
+
+    const makeFilter = () => {
+      const counts = new Map();
+      return {
+        counts,
+        filter: {
+          acceptNode(node) {
+            counts.set(node, (counts.get(node) || 0) + 1);
+            if (node.id === "skipped") return NodeFilter.FILTER_SKIP;
+            return NodeFilter.FILTER_ACCEPT;
+          },
+        },
+      };
+    };
+
+    const nf = makeFilter();
+    const lf = makeFilter();
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      nf.filter,
+    );
+    const libWalker = createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      lf.filter,
+    );
+
+    // Position at "start"
+    nativeWalker.currentNode = start;
+    libWalker.currentNode = start;
+    nf.counts.clear();
+    lf.counts.clear();
+
+    const nativeResult = nativeWalker.previousNode();
+    const libResult = libWalker.previousNode();
+
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+
+    // The filter should be called the same number of times per node
+    expect(lf.counts.get(target) ?? 0).toBe(nf.counts.get(target) ?? 0);
+    expect(lf.counts.get(skipped) ?? 0).toBe(nf.counts.get(skipped) ?? 0);
+  });
+
   it("returns root from the first child", () => {
     // The native TreeWalker (at least in jsdom) returns root from
     // previousNode when currentNode is root's first child.
