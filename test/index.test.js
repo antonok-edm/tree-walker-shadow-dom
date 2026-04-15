@@ -1536,6 +1536,81 @@ describe("filter that throws an exception", () => {
     expect(walker.currentNode).toBe(host);
   });
 
+  it("previousNode() propagates exception from filter inside shadow DOM", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild1 = document.createElement("span");
+    shadowChild1.id = "shadow-child1";
+    const shadowChild2 = document.createElement("span");
+    shadowChild2.id = "shadow-child2";
+    shadow.appendChild(shadowChild1);
+    shadow.appendChild(shadowChild2);
+
+    const error = new Error("shadow filter boom");
+    const filter = (node) => {
+      if (node.id === "shadow-child1") throw error;
+      return NodeFilter.FILTER_ACCEPT;
+    };
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+    walker.currentNode = shadowChild2;
+    expect(() => walker.previousNode()).toThrow(error);
+    expect(walker.currentNode).toBe(shadowChild2);
+  });
+
+  it("nextSibling() propagates exception from filter inside shadow DOM", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild1 = document.createElement("span");
+    shadowChild1.id = "shadow-child1";
+    const shadowChild2 = document.createElement("span");
+    shadowChild2.id = "shadow-child2";
+    shadow.appendChild(shadowChild1);
+    shadow.appendChild(shadowChild2);
+
+    const error = new Error("shadow filter boom");
+    const filter = (node) => {
+      if (node.id === "shadow-child2") throw error;
+      return NodeFilter.FILTER_ACCEPT;
+    };
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+    walker.currentNode = shadowChild1;
+    expect(() => walker.nextSibling()).toThrow(error);
+    expect(walker.currentNode).toBe(shadowChild1);
+  });
+
+  it("previousSibling() propagates exception from filter inside shadow DOM", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild1 = document.createElement("span");
+    shadowChild1.id = "shadow-child1";
+    const shadowChild2 = document.createElement("span");
+    shadowChild2.id = "shadow-child2";
+    shadow.appendChild(shadowChild1);
+    shadow.appendChild(shadowChild2);
+
+    const error = new Error("shadow filter boom");
+    const filter = (node) => {
+      if (node.id === "shadow-child1") throw error;
+      return NodeFilter.FILTER_ACCEPT;
+    };
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+    walker.currentNode = shadowChild2;
+    expect(() => walker.previousSibling()).toThrow(error);
+    expect(walker.currentNode).toBe(shadowChild2);
+  });
+
   it("walker is still usable after a filter exception", () => {
     const root = document.createElement("div");
     const child1 = document.createElement("span");
