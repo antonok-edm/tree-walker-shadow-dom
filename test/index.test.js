@@ -2793,3 +2793,151 @@ describe("shadow DOM mutation – light DOM mutation on a shadow host", () => {
     expect(walker.previousSibling()?.id).toBe("light1");
   });
 });
+
+// ---------------------------------------------------------------------------
+// Shadow DOM within a DocumentFragment root
+// ---------------------------------------------------------------------------
+
+describe("shadow DOM within a DocumentFragment root", () => {
+  // Tree structure:
+  //
+  //   DocumentFragment (root)
+  //     +-- host
+  //           +-- lightChild
+  //           +-- [shadowRoot]
+  //                 +-- shadowChild
+
+  function buildFragmentShadowTree() {
+    const frag = document.createDocumentFragment();
+    const host = document.createElement("div");
+    host.id = "host";
+    frag.appendChild(host);
+
+    const lightChild = document.createElement("span");
+    lightChild.id = "lightChild";
+    host.appendChild(lightChild);
+
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild = document.createElement("span");
+    shadowChild.id = "shadowChild";
+    shadow.appendChild(shadowChild);
+
+    return { frag, host, lightChild, shadow, shadowChild };
+  }
+
+  it("nextNode() traverses light and shadow children under a DocumentFragment root", () => {
+    const { frag, host, lightChild, shadowChild } = buildFragmentShadowTree();
+    const walker = createTreeWalker(frag, NodeFilter.SHOW_ELEMENT);
+
+    const visited = collectAll(walker).map((n) => n.id);
+    expect(visited).toEqual(["host", "lightChild", "shadowChild"]);
+  });
+
+  it("parentNode() from shadow child returns host, not the shadow root", () => {
+    const { frag, host, shadowChild } = buildFragmentShadowTree();
+    const walker = createTreeWalker(frag, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = shadowChild;
+
+    const parent = walker.parentNode();
+    expect(parent).toBe(host);
+  });
+
+  it("parentNode() does not escape past the DocumentFragment root", () => {
+    const { frag, host } = buildFragmentShadowTree();
+    const walker = createTreeWalker(frag, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = host;
+
+    // host's parent is the DocumentFragment (root), which is not an element
+    // so parentNode() with SHOW_ELEMENT should return null
+    expect(walker.parentNode()).toBeNull();
+  });
+
+  it("firstChild() from host returns lightChild (first light child)", () => {
+    const { frag, host, lightChild } = buildFragmentShadowTree();
+    const walker = createTreeWalker(frag, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = host;
+
+    expect(walker.firstChild()).toBe(lightChild);
+  });
+
+  it("lastChild() from host returns shadowChild (last shadow child)", () => {
+    const { frag, host, shadowChild } = buildFragmentShadowTree();
+    const walker = createTreeWalker(frag, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = host;
+
+    expect(walker.lastChild()).toBe(shadowChild);
+  });
+
+  it("previousNode() walks backward through shadow and light children to host", () => {
+    const { frag, host, lightChild, shadowChild } = buildFragmentShadowTree();
+    const walker = createTreeWalker(frag, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = shadowChild;
+
+    expect(walker.previousNode()).toBe(lightChild);
+    expect(walker.previousNode()).toBe(host);
+  });
+
+  it("nextSibling() from lightChild returns shadowChild", () => {
+    const { frag, lightChild, shadowChild } = buildFragmentShadowTree();
+    const walker = createTreeWalker(frag, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = lightChild;
+
+    expect(walker.nextSibling()).toBe(shadowChild);
+  });
+
+  it("previousSibling() from shadowChild returns lightChild", () => {
+    const { frag, lightChild, shadowChild } = buildFragmentShadowTree();
+    const walker = createTreeWalker(frag, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = shadowChild;
+
+    expect(walker.previousSibling()).toBe(lightChild);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Walker recovery after filter exception in shadow DOM
+// ---------------------------------------------------------------------------
+
+describe("walker recovery after filter exception in shadow DOM", () => {
+  it("walker is still usable after a filter exception inside shadow DOM", () => {
+    // Tree:
+    //   root
+    //     +-- host
+    //           +-- [shadowRoot]
+    //                 +-- shadowChild1
+    //                 +-- shadowChild2
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild1 = document.createElement("span");
+    shadowChild1.id = "shadow-child1";
+    const shadowChild2 = document.createElement("span");
+    shadowChild2.id = "shadow-child2";
+    shadow.appendChild(shadowChild1);
+    shadow.appendChild(shadowChild2);
+
+    const error = new Error("shadow filter boom");
+    let shouldThrow = true;
+    const filter = (node) => {
+      if (node.id === "shadow-child1" && shouldThrow) throw error;
+      return NodeFilter.FILTER_ACCEPT;
+    };
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    // Navigate to host first
+    expect(walker.nextNode()).toBe(host);
+
+    // Next call tries shadow-child1, which throws
+    expect(() => walker.nextNode()).toThrow(error);
+    expect(walker.currentNode).toBe(host);
+
+    // Disable throwing — walker should resume correctly from host
+    shouldThrow = false;
+    expect(walker.nextNode()?.id).toBe("shadow-child1");
+    expect(walker.nextNode()?.id).toBe("shadow-child2");
+    expect(walker.nextNode()).toBeNull();
+  });
+});
