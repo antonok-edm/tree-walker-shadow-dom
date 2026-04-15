@@ -284,19 +284,31 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
     return null;
   }
 
-  function findPreviousSiblingOf(node) {
+  // Cache for sibling lookups: avoids re-computing getChildren(parent) and
+  // indexOf(node) when consecutive calls share the same parent.
+  let _siblingCacheParent = null;
+  let _siblingCacheSiblings = null;
+
+  function getSiblingsOf(node) {
     const parent = getLogicalParent(node);
     if (!parent) return null;
-    const siblings = getChildren(parent);
+    if (_siblingCacheParent === parent) return _siblingCacheSiblings;
+    _siblingCacheParent = parent;
+    _siblingCacheSiblings = getChildren(parent);
+    return _siblingCacheSiblings;
+  }
+
+  function findPreviousSiblingOf(node) {
+    const siblings = getSiblingsOf(node);
+    if (!siblings) return null;
     const idx = siblings.indexOf(node);
     if (idx > 0) return siblings[idx - 1];
     return null;
   }
 
   function findNextSiblingOf(node) {
-    const parent = getLogicalParent(node);
-    if (!parent) return null;
-    const siblings = getChildren(parent);
+    const siblings = getSiblingsOf(node);
+    if (!siblings) return null;
     const idx = siblings.indexOf(node);
     if (idx >= 0 && idx < siblings.length - 1) return siblings[idx + 1];
     return null;
