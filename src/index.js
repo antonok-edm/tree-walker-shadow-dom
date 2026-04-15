@@ -19,12 +19,8 @@ export default function createTreeWalker(root, whatToShow = NodeFilter.SHOW_ALL,
       return NodeFilter.FILTER_ACCEPT;
     }
 
-    // Normalize return value
-    if (result === true) return NodeFilter.FILTER_ACCEPT;
-    if (result === false) return NodeFilter.FILTER_SKIP;
-
     // Coerce to unsigned long, matching native TreeWalker behavior.
-    // This handles strings, floats, and other types.
+    // This handles booleans, strings, floats, and other types.
     return (Number(result) | 0) & 0x3;
   }
 
