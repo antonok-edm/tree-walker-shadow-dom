@@ -70,6 +70,19 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
 
   let currentNode = root;
 
+  // Save a snapshot of the stack so it can be restored if a filter throws.
+  function saveStack() {
+    return stack.map(frame => ({ node: frame.node, children: frame.children, index: frame.index }));
+  }
+
+  // Restore the stack from a snapshot.
+  function restoreStack(snapshot) {
+    stack.length = 0;
+    for (const frame of snapshot) {
+      stack.push({ node: frame.node, children: frame.children, index: frame.index });
+    }
+  }
+
   function advance() {
     while (stack.length) {
       const top = stack[stack.length - 1];
@@ -117,6 +130,18 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
     // DFS from currentNode to find the first acceptable descendant child,
     // building a proper stack path so that advance() (nextNode) can resume
     // correctly without revisiting nodes.
+    const savedStack = saveStack();
+    const savedCurrentNode = currentNode;
+    try {
+      return firstChildImpl();
+    } catch (e) {
+      restoreStack(savedStack);
+      currentNode = savedCurrentNode;
+      throw e;
+    }
+  }
+
+  function firstChildImpl() {
     const pendingFrames = [];
     const searchStack = [{
       children: getChildren(currentNode),
@@ -197,6 +222,18 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
   }
 
   function parentNode() {
+    const savedStack = saveStack();
+    const savedCurrentNode = currentNode;
+    try {
+      return parentNodeImpl();
+    } catch (e) {
+      restoreStack(savedStack);
+      currentNode = savedCurrentNode;
+      throw e;
+    }
+  }
+
+  function parentNodeImpl() {
     // Walk up the stack from current position toward root.
     // stack[0] is root, stack[stack.length-1] is current node.
     // We check ancestors from stack.length-2 down to 0 (inclusive).
@@ -217,10 +254,30 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
   }
 
   function nextNode() {
-    return advance();
+    const savedStack = saveStack();
+    const savedCurrentNode = currentNode;
+    try {
+      return advance();
+    } catch (e) {
+      restoreStack(savedStack);
+      currentNode = savedCurrentNode;
+      throw e;
+    }
   }
 
   function previousNode() {
+    const savedStack = saveStack();
+    const savedCurrentNode = currentNode;
+    try {
+      return previousNodeImpl();
+    } catch (e) {
+      restoreStack(savedStack);
+      currentNode = savedCurrentNode;
+      throw e;
+    }
+  }
+
+  function previousNodeImpl() {
     // Walk backwards in document order from currentNode, following the
     // DOM spec algorithm for TreeWalker.previousNode().
     let node = currentNode;
@@ -315,6 +372,18 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
   }
 
   function lastChild() {
+    const savedStack = saveStack();
+    const savedCurrentNode = currentNode;
+    try {
+      return lastChildImpl();
+    } catch (e) {
+      restoreStack(savedStack);
+      currentNode = savedCurrentNode;
+      throw e;
+    }
+  }
+
+  function lastChildImpl() {
     // Find the last acceptable child of currentNode, searching in reverse.
     // For FILTER_SKIP nodes, descend into their children (also in reverse).
     const searchStack = [{
@@ -371,6 +440,18 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
   }
 
   function nextSibling() {
+    const savedStack = saveStack();
+    const savedCurrentNode = currentNode;
+    try {
+      return nextSiblingImpl();
+    } catch (e) {
+      restoreStack(savedStack);
+      currentNode = savedCurrentNode;
+      throw e;
+    }
+  }
+
+  function nextSiblingImpl() {
     // Move to the next sibling of currentNode.
     // If FILTER_SKIP, children of skipped nodes count as siblings.
     // Walk up ancestors until we find a next sibling or reach root.
@@ -423,6 +504,18 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
   }
 
   function previousSibling() {
+    const savedStack = saveStack();
+    const savedCurrentNode = currentNode;
+    try {
+      return previousSiblingImpl();
+    } catch (e) {
+      restoreStack(savedStack);
+      currentNode = savedCurrentNode;
+      throw e;
+    }
+  }
+
+  function previousSiblingImpl() {
     // Move to the previous sibling of currentNode.
     let node = currentNode;
 

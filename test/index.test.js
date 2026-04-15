@@ -1566,6 +1566,125 @@ describe("shadow DOM + navigation methods + filters", () => {
   });
 });
 
+describe("filter that throws an exception", () => {
+  it("nextNode() propagates exception from filter into shadow DOM", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild = document.createElement("span");
+    shadowChild.id = "shadow-child";
+    shadow.appendChild(shadowChild);
+
+    const error = new Error("shadow filter boom");
+    const filter = (node) => {
+      if (node.id === "shadow-child") throw error;
+      return NodeFilter.FILTER_ACCEPT;
+    };
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    // host is accepted, but shadow-child throws
+    expect(walker.nextNode()).toBe(host);
+    expect(() => walker.nextNode()).toThrow(error);
+  });
+
+  it("currentNode is unchanged when nextNode() throws inside shadow DOM", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild = document.createElement("span");
+    shadowChild.id = "shadow-child";
+    shadow.appendChild(shadowChild);
+
+    const error = new Error("shadow filter boom");
+    const filter = (node) => {
+      if (node.id === "shadow-child") throw error;
+      return NodeFilter.FILTER_ACCEPT;
+    };
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+    walker.nextNode(); // host
+    expect(() => walker.nextNode()).toThrow(error);
+    expect(walker.currentNode).toBe(host);
+  });
+
+  it("firstChild() propagates exception from filter inside shadow DOM", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild = document.createElement("span");
+    shadowChild.id = "shadow-child";
+    shadow.appendChild(shadowChild);
+
+    const error = new Error("shadow filter boom");
+    const filter = (node) => {
+      if (node.id === "shadow-child") throw error;
+      return NodeFilter.FILTER_ACCEPT;
+    };
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+    walker.currentNode = host;
+    expect(() => walker.firstChild()).toThrow(error);
+    expect(walker.currentNode).toBe(host);
+  });
+
+  it("lastChild() propagates exception from filter inside shadow DOM", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild = document.createElement("span");
+    shadowChild.id = "shadow-child";
+    shadow.appendChild(shadowChild);
+
+    const error = new Error("shadow filter boom");
+    const filter = (node) => {
+      if (node.id === "shadow-child") throw error;
+      return NodeFilter.FILTER_ACCEPT;
+    };
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+    walker.currentNode = host;
+    expect(() => walker.lastChild()).toThrow(error);
+    expect(walker.currentNode).toBe(host);
+  });
+
+  it("walker is still usable after a filter exception", () => {
+    const root = document.createElement("div");
+    const child1 = document.createElement("span");
+    child1.id = "child1";
+    const child2 = document.createElement("span");
+    child2.id = "child2";
+    root.appendChild(child1);
+    root.appendChild(child2);
+
+    const error = new Error("filter boom");
+    let shouldThrow = true;
+    const filter = (node) => {
+      if (node.id === "child1" && shouldThrow) throw error;
+      return NodeFilter.FILTER_ACCEPT;
+    };
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    // First call throws
+    expect(() => walker.nextNode()).toThrow(error);
+    expect(walker.currentNode).toBe(root);
+
+    // Disable throwing, walker should resume normally
+    shouldThrow = false;
+    expect(walker.nextNode()?.id).toBe("child1");
+    expect(walker.nextNode()?.id).toBe("child2");
+  });
+});
+
 describe("deeply nested trees", () => {
   it("handles a deeply nested chain of elements", () => {
     const root = document.createElement("div");

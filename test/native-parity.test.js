@@ -2529,6 +2529,257 @@ describe("native parity – lastChild()", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Filter that throws an exception
+// ---------------------------------------------------------------------------
+
+describe("native parity – filter that throws an exception", () => {
+  it("nextNode() propagates the exception from a function filter", () => {
+    const root = document.createElement("div");
+    const child = document.createElement("span");
+    root.appendChild(child);
+
+    const error = new Error("filter boom");
+    const filter = () => { throw error; };
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    expect(() => nativeWalker.nextNode()).toThrow(error);
+    expect(() => libWalker.nextNode()).toThrow(error);
+  });
+
+  it("nextNode() propagates the exception from an object filter", () => {
+    const root = document.createElement("div");
+    const child = document.createElement("span");
+    root.appendChild(child);
+
+    const error = new Error("acceptNode boom");
+    const filter = {
+      acceptNode() { throw error; },
+    };
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    expect(() => nativeWalker.nextNode()).toThrow(error);
+    expect(() => libWalker.nextNode()).toThrow(error);
+  });
+
+  it("firstChild() propagates the exception", () => {
+    const root = document.createElement("div");
+    const child = document.createElement("span");
+    root.appendChild(child);
+
+    const error = new Error("filter boom");
+    const filter = () => { throw error; };
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    expect(() => nativeWalker.firstChild()).toThrow(error);
+    expect(() => libWalker.firstChild()).toThrow(error);
+  });
+
+  it("lastChild() propagates the exception", () => {
+    const root = document.createElement("div");
+    const child = document.createElement("span");
+    root.appendChild(child);
+
+    const error = new Error("filter boom");
+    const filter = () => { throw error; };
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    expect(() => nativeWalker.lastChild()).toThrow(error);
+    expect(() => libWalker.lastChild()).toThrow(error);
+  });
+
+  it("parentNode() propagates the exception", () => {
+    const root = document.createElement("div");
+    const parent = document.createElement("div");
+    parent.id = "parent";
+    const child = document.createElement("span");
+    child.id = "child";
+    parent.appendChild(child);
+    root.appendChild(parent);
+
+    const error = new Error("filter boom");
+    // Only throw when evaluating the parent, not the child
+    const filter = (node) => {
+      if (node.id === "parent") throw error;
+      return NodeFilter.FILTER_ACCEPT;
+    };
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    // Position at child
+    nativeWalker.currentNode = child;
+    libWalker.currentNode = child;
+
+    expect(() => nativeWalker.parentNode()).toThrow(error);
+    expect(() => libWalker.parentNode()).toThrow(error);
+  });
+
+  it("nextSibling() propagates the exception", () => {
+    const root = document.createElement("div");
+    const child1 = document.createElement("span");
+    child1.id = "child1";
+    const child2 = document.createElement("span");
+    child2.id = "child2";
+    root.appendChild(child1);
+    root.appendChild(child2);
+
+    const error = new Error("filter boom");
+    const filter = (node) => {
+      if (node.id === "child2") throw error;
+      return NodeFilter.FILTER_ACCEPT;
+    };
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    nativeWalker.currentNode = child1;
+    libWalker.currentNode = child1;
+
+    expect(() => nativeWalker.nextSibling()).toThrow(error);
+    expect(() => libWalker.nextSibling()).toThrow(error);
+  });
+
+  it("previousSibling() propagates the exception", () => {
+    const root = document.createElement("div");
+    const child1 = document.createElement("span");
+    child1.id = "child1";
+    const child2 = document.createElement("span");
+    child2.id = "child2";
+    root.appendChild(child1);
+    root.appendChild(child2);
+
+    const error = new Error("filter boom");
+    const filter = (node) => {
+      if (node.id === "child1") throw error;
+      return NodeFilter.FILTER_ACCEPT;
+    };
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    nativeWalker.currentNode = child2;
+    libWalker.currentNode = child2;
+
+    expect(() => nativeWalker.previousSibling()).toThrow(error);
+    expect(() => libWalker.previousSibling()).toThrow(error);
+  });
+
+  it("previousNode() propagates the exception", () => {
+    const root = document.createElement("div");
+    const child1 = document.createElement("span");
+    child1.id = "child1";
+    const child2 = document.createElement("span");
+    child2.id = "child2";
+    root.appendChild(child1);
+    root.appendChild(child2);
+
+    const error = new Error("filter boom");
+    const filter = (node) => {
+      if (node.id === "child1") throw error;
+      return NodeFilter.FILTER_ACCEPT;
+    };
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    nativeWalker.currentNode = child2;
+    libWalker.currentNode = child2;
+
+    expect(() => nativeWalker.previousNode()).toThrow(error);
+    expect(() => libWalker.previousNode()).toThrow(error);
+  });
+
+  it("currentNode is unchanged after nextNode() throws", () => {
+    const root = document.createElement("div");
+    const child = document.createElement("span");
+    root.appendChild(child);
+
+    const error = new Error("filter boom");
+    const filter = () => { throw error; };
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    expect(() => nativeWalker.nextNode()).toThrow(error);
+    expect(() => libWalker.nextNode()).toThrow(error);
+
+    expect(nativeWalker.currentNode).toBe(root);
+    expect(libWalker.currentNode).toBe(root);
+  });
+
+  it("currentNode is unchanged after firstChild() throws", () => {
+    const root = document.createElement("div");
+    const child = document.createElement("span");
+    root.appendChild(child);
+
+    const error = new Error("filter boom");
+    const filter = () => { throw error; };
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    expect(() => nativeWalker.firstChild()).toThrow(error);
+    expect(() => libWalker.firstChild()).toThrow(error);
+
+    expect(nativeWalker.currentNode).toBe(root);
+    expect(libWalker.currentNode).toBe(root);
+  });
+
+  it("filter that throws on the second node leaves currentNode at the first accepted node (nextNode)", () => {
+    const root = document.createElement("div");
+    const child1 = document.createElement("span");
+    child1.id = "child1";
+    const child2 = document.createElement("span");
+    child2.id = "child2";
+    root.appendChild(child1);
+    root.appendChild(child2);
+
+    const error = new Error("filter boom");
+    const filter = (node) => {
+      if (node.id === "child2") throw error;
+      return NodeFilter.FILTER_ACCEPT;
+    };
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    // First nextNode succeeds (child1)
+    expect(nativeWalker.nextNode()).toBe(child1);
+    expect(libWalker.nextNode()).toBe(child1);
+
+    // Second nextNode throws (child2)
+    expect(() => nativeWalker.nextNode()).toThrow(error);
+    expect(() => libWalker.nextNode()).toThrow(error);
+
+    // currentNode should remain at child1 per native behavior
+    expect(nativeWalker.currentNode).toBe(child1);
+    expect(libWalker.currentNode).toBe(child1);
+  });
+
+  it("exception propagates non-Error throwables (e.g. string)", () => {
+    const root = document.createElement("div");
+    const child = document.createElement("span");
+    root.appendChild(child);
+
+    const filter = () => { throw "string error"; };
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    expect(() => nativeWalker.nextNode()).toThrow("string error");
+    expect(() => libWalker.nextNode()).toThrow("string error");
+  });
+});
+
+// ---------------------------------------------------------------------------
 // currentNode setter to a node outside the root's subtree
 // ---------------------------------------------------------------------------
 
