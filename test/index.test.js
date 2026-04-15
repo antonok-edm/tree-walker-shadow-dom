@@ -715,6 +715,81 @@ describe("API surface", () => {
   });
 });
 
+describe("input validation", () => {
+  describe("createTreeWalker root argument", () => {
+    it("throws TypeError when root is null", () => {
+      expect(() => createTreeWalker(null)).toThrow(TypeError);
+    });
+
+    it("throws TypeError when root is undefined", () => {
+      expect(() => createTreeWalker(undefined)).toThrow(TypeError);
+    });
+
+    it("throws TypeError when root is a string", () => {
+      expect(() => createTreeWalker("not a node")).toThrow(TypeError);
+    });
+
+    it("throws TypeError when root is a number", () => {
+      expect(() => createTreeWalker(42)).toThrow(TypeError);
+    });
+
+    it("throws TypeError when root is a plain object", () => {
+      expect(() => createTreeWalker({})).toThrow(TypeError);
+    });
+
+    it("throws TypeError when root is a boolean", () => {
+      expect(() => createTreeWalker(true)).toThrow(TypeError);
+    });
+
+    it("accepts a valid DOM node", () => {
+      const root = document.createElement("div");
+      expect(() => createTreeWalker(root)).not.toThrow();
+    });
+  });
+
+  describe("currentNode setter", () => {
+    it("throws TypeError when set to null", () => {
+      const root = document.createElement("div");
+      const walker = createTreeWalker(root);
+      expect(() => { walker.currentNode = null; }).toThrow(TypeError);
+    });
+
+    it("throws TypeError when set to undefined", () => {
+      const root = document.createElement("div");
+      const walker = createTreeWalker(root);
+      expect(() => { walker.currentNode = undefined; }).toThrow(TypeError);
+    });
+
+    it("throws TypeError when set to a string", () => {
+      const root = document.createElement("div");
+      const walker = createTreeWalker(root);
+      expect(() => { walker.currentNode = "not a node"; }).toThrow(TypeError);
+    });
+
+    it("throws TypeError when set to a number", () => {
+      const root = document.createElement("div");
+      const walker = createTreeWalker(root);
+      expect(() => { walker.currentNode = 42; }).toThrow(TypeError);
+    });
+
+    it("accepts a valid DOM node", () => {
+      const root = document.createElement("div");
+      const child = document.createElement("span");
+      root.appendChild(child);
+      const walker = createTreeWalker(root);
+      expect(() => { walker.currentNode = child; }).not.toThrow();
+    });
+
+    it("accepts a node outside the root subtree (matches native behavior)", () => {
+      const root = document.createElement("div");
+      const unrelated = document.createElement("p");
+      const walker = createTreeWalker(root);
+      expect(() => { walker.currentNode = unrelated; }).not.toThrow();
+      expect(walker.currentNode).toBe(unrelated);
+    });
+  });
+});
+
 describe("deeply nested trees", () => {
   it("handles a deeply nested chain of elements", () => {
     const root = document.createElement("div");

@@ -1,4 +1,12 @@
+function isNode(value) {
+  return value != null && typeof value === "object" && typeof value.nodeType === "number";
+}
+
 export default function createTreeWalker(root, whatToShow = NodeFilter.SHOW_ALL, filter = null) {
+  if (!isNode(root)) {
+    throw new TypeError("Failed to execute 'createTreeWalker': parameter 1 is not of type 'Node'.");
+  }
+
   function accept(node) {
     if (!filter) return NodeFilter.FILTER_ACCEPT;
 
@@ -586,6 +594,9 @@ export default function createTreeWalker(root, whatToShow = NodeFilter.SHOW_ALL,
       return currentNode;
     },
     set currentNode(newNode) {
+      if (!isNode(newNode)) {
+        throw new TypeError("Failed to set the 'currentNode' property on 'TreeWalker': The provided value is not of type 'Node'.");
+      }
       currentNode = newNode;
       rebuildStack(newNode);
     },
