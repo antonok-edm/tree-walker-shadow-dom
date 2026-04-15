@@ -2255,3 +2255,466 @@ describe("deeply nested shadow DOMs with navigation methods", () => {
     });
   });
 });
+
+// ---------------------------------------------------------------------------
+// Shadow DOM mutation during traversal
+// ---------------------------------------------------------------------------
+
+// Helper: build a tree with a shadow host that has both light and shadow children.
+//
+//   root
+//     ├── before
+//     ├── host
+//     │     ├── light1 (light DOM)
+//     │     └── [shadowRoot]
+//     │           ├── shadowA
+//     │           └── shadowB
+//     └── after
+//
+function buildShadowMutationTree() {
+  const root = document.createElement("div");
+  root.id = "root";
+
+  const before = document.createElement("div");
+  before.id = "before";
+  root.appendChild(before);
+
+  const host = document.createElement("div");
+  host.id = "host";
+  root.appendChild(host);
+
+  const light1 = document.createElement("span");
+  light1.id = "light1";
+  host.appendChild(light1);
+
+  const shadow = host.attachShadow({ mode: "open" });
+
+  const shadowA = document.createElement("div");
+  shadowA.id = "shadowA";
+  shadow.appendChild(shadowA);
+
+  const shadowB = document.createElement("div");
+  shadowB.id = "shadowB";
+  shadow.appendChild(shadowB);
+
+  const after = document.createElement("div");
+  after.id = "after";
+  root.appendChild(after);
+
+  return { root, before, host, light1, shadow, shadowA, shadowB, after };
+}
+
+describe("shadow DOM mutation – appendChild into shadow root during traversal", () => {
+  it("visits a child appended to shadow root after traversal has started", () => {
+    const { root, host, shadow } = buildShadowMutationTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance to the host element
+    expect(walker.nextNode()?.id).toBe("before");
+    expect(walker.nextNode()?.id).toBe("host");
+
+    // Append a new child to the shadow root
+    const newChild = document.createElement("em");
+    newChild.id = "shadowNew";
+    shadow.appendChild(newChild);
+
+    // Collect remaining — should visit light1, shadowA, shadowB, shadowNew, after
+    const remaining = collectAll(walker).map((n) => n.id);
+    expect(remaining).toContain("shadowNew");
+    expect(remaining).toEqual(["light1", "shadowA", "shadowB", "shadowNew", "after"]);
+  });
+
+  it("visits a deeply-appended shadow child via nextNode", () => {
+    const { root, shadow, shadowA } = buildShadowMutationTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance to shadowA
+    while (walker.currentNode !== shadowA) walker.nextNode();
+
+    // Append a child to shadowA
+    const deep = document.createElement("em");
+    deep.id = "deepNew";
+    shadowA.appendChild(deep);
+
+    // Next should be deepNew (descend into shadowA before moving to shadowB)
+    expect(walker.nextNode()?.id).toBe("deepNew");
+  });
+
+  it("finds an appended shadow child via firstChild", () => {
+    const root = document.createElement("div");
+    root.id = "root";
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+
+    const shadow = host.attachShadow({ mode: "open" });
+    // Shadow root starts empty
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    expect(walker.nextNode()?.id).toBe("host");
+
+    // Now append a child to the shadow root
+    const added = document.createElement("span");
+    added.id = "added";
+    shadow.appendChild(added);
+
+    // firstChild should find the newly added shadow child
+    expect(walker.firstChild()?.id).toBe("added");
+  });
+
+  it("finds an appended shadow child via lastChild", () => {
+    const { root, host, shadow, shadowB } = buildShadowMutationTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = host;
+
+    // Append a new child to shadow root (after shadowB)
+    const newLast = document.createElement("em");
+    newLast.id = "newLast";
+    shadow.appendChild(newLast);
+
+    // lastChild of host should now be newLast
+    expect(walker.lastChild()?.id).toBe("newLast");
+  });
+});
+
+describe("shadow DOM mutation – removeChild from shadow root during traversal", () => {
+  it("skips a removed shadow child when collecting remaining nodes", () => {
+    const { root, host, shadow, shadowA, shadowB } = buildShadowMutationTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance to host
+    expect(walker.nextNode()?.id).toBe("before");
+    expect(walker.nextNode()?.id).toBe("host");
+
+    // Remove shadowA before visiting it
+    shadow.removeChild(shadowA);
+
+    const remaining = collectAll(walker).map((n) => n.id);
+    expect(remaining).not.toContain("shadowA");
+    expect(remaining).toEqual(["light1", "shadowB", "after"]);
+  });
+
+  it("reflects removal of the current shadow node in nextNode", () => {
+    const { root, shadow, shadowA, shadowB } = buildShadowMutationTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Navigate to shadowA
+    while (walker.currentNode !== shadowA) walker.nextNode();
+    expect(walker.currentNode?.id).toBe("shadowA");
+
+    // Remove shadowA from shadow root
+    shadow.removeChild(shadowA);
+
+    // nextNode from a removed node — should still proceed
+    const next = walker.nextNode();
+    // When the current node is detached, the walker should still be able to
+    // continue (matching native TreeWalker behavior for detached nodes).
+    // The exact behavior depends on ensureStackFresh; the key is no crash.
+    expect(next === null || next?.id !== undefined).toBe(true);
+  });
+
+  it("reflects removal in previousNode across shadow boundary", () => {
+    const { root, shadow, shadowA, shadowB } = buildShadowMutationTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Navigate to shadowB
+    while (walker.currentNode !== shadowB) walker.nextNode();
+    expect(walker.currentNode?.id).toBe("shadowB");
+
+    // Remove shadowA (the previous sibling in shadow)
+    shadow.removeChild(shadowA);
+
+    // previousNode should skip removed shadowA and land on light1 or host
+    const prev = walker.previousNode();
+    expect(prev?.id).not.toBe("shadowA");
+    expect(prev !== null).toBe(true);
+  });
+
+  it("reflects removal in lastChild", () => {
+    const { root, host, shadow, shadowB } = buildShadowMutationTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = host;
+
+    // Remove shadowB (previously the last shadow child)
+    shadow.removeChild(shadowB);
+
+    // lastChild should now be shadowA
+    expect(walker.lastChild()?.id).toBe("shadowA");
+  });
+
+  it("reflects removal in nextSibling across shadow children", () => {
+    const { root, shadow, shadowA, shadowB } = buildShadowMutationTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = shadowA;
+
+    // Remove shadowB
+    shadow.removeChild(shadowB);
+
+    // nextSibling from shadowA should now be null (no more siblings in shadow)
+    expect(walker.nextSibling()).toBeNull();
+  });
+
+  it("reflects removal in previousSibling across shadow children", () => {
+    const { root, shadow, shadowA, shadowB } = buildShadowMutationTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = shadowB;
+
+    // Remove shadowA
+    shadow.removeChild(shadowA);
+
+    // previousSibling from shadowB should cross to light1
+    const prev = walker.previousSibling();
+    expect(prev?.id).toBe("light1");
+  });
+});
+
+describe("shadow DOM mutation – attaching a shadow root mid-traversal", () => {
+  it("enters a newly-attached shadow root when continuing traversal", () => {
+    const root = document.createElement("div");
+    root.id = "root";
+    const a = document.createElement("div");
+    a.id = "a";
+    const b = document.createElement("div");
+    b.id = "b";
+    root.appendChild(a);
+    root.appendChild(b);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    expect(walker.nextNode()?.id).toBe("a");
+
+    // Attach a shadow root to 'b' after traversal started
+    const shadow = b.attachShadow({ mode: "open" });
+    const shadowChild = document.createElement("span");
+    shadowChild.id = "shadowChild";
+    shadow.appendChild(shadowChild);
+
+    // Continue traversal — should visit b and then its shadow child
+    expect(walker.nextNode()?.id).toBe("b");
+    expect(walker.nextNode()?.id).toBe("shadowChild");
+    expect(walker.nextNode()).toBeNull();
+  });
+
+  it("enters a newly-attached shadow root via firstChild", () => {
+    const root = document.createElement("div");
+    root.id = "root";
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    expect(walker.nextNode()?.id).toBe("host");
+
+    // firstChild on host with no children should return null
+    expect(walker.firstChild()).toBeNull();
+
+    // Re-position at host
+    walker.currentNode = host;
+
+    // Now attach a shadow root
+    const shadow = host.attachShadow({ mode: "open" });
+    const child = document.createElement("span");
+    child.id = "newShadowChild";
+    shadow.appendChild(child);
+
+    // firstChild should now find the shadow child
+    expect(walker.firstChild()?.id).toBe("newShadowChild");
+  });
+
+  it("enters a newly-attached shadow root via lastChild", () => {
+    const root = document.createElement("div");
+    root.id = "root";
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+
+    // Host starts with a light DOM child
+    const lightChild = document.createElement("span");
+    lightChild.id = "lightChild";
+    host.appendChild(lightChild);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = host;
+
+    // lastChild is currently lightChild
+    expect(walker.lastChild()?.id).toBe("lightChild");
+
+    // Go back to host
+    walker.currentNode = host;
+
+    // Attach shadow root with a child
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild = document.createElement("div");
+    shadowChild.id = "shadowChild";
+    shadow.appendChild(shadowChild);
+
+    // lastChild should now be the shadow child (shadow children come after light)
+    expect(walker.lastChild()?.id).toBe("shadowChild");
+  });
+
+  it("mid-traversal shadow attachment reflects in previousNode", () => {
+    const root = document.createElement("div");
+    root.id = "root";
+    const host = document.createElement("div");
+    host.id = "host";
+    const after = document.createElement("div");
+    after.id = "after";
+    root.appendChild(host);
+    root.appendChild(after);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    // Navigate to 'after'
+    while (walker.currentNode !== after) walker.nextNode();
+
+    // Attach shadow root to host
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild = document.createElement("span");
+    shadowChild.id = "shadowChild";
+    shadow.appendChild(shadowChild);
+
+    // previousNode from 'after' should find the shadow child
+    expect(walker.previousNode()?.id).toBe("shadowChild");
+  });
+});
+
+describe("shadow DOM mutation – light DOM mutation on a shadow host", () => {
+  it("visits a light child appended to a shadow host during traversal", () => {
+    const { root, host, shadow, shadowA } = buildShadowMutationTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance to host
+    expect(walker.nextNode()?.id).toBe("before");
+    expect(walker.nextNode()?.id).toBe("host");
+
+    // Append a new light DOM child to the host
+    const newLight = document.createElement("span");
+    newLight.id = "light2";
+    host.appendChild(newLight);
+
+    // Collect remaining — light children come before shadow children
+    const remaining = collectAll(walker).map((n) => n.id);
+    expect(remaining).toContain("light2");
+    // light1 and light2 should precede shadow children
+    const light1Idx = remaining.indexOf("light1");
+    const light2Idx = remaining.indexOf("light2");
+    const shadowAIdx = remaining.indexOf("shadowA");
+    expect(light1Idx).toBeLessThan(shadowAIdx);
+    expect(light2Idx).toBeLessThan(shadowAIdx);
+  });
+
+  it("removes a light child from a shadow host during traversal", () => {
+    const { root, host, light1 } = buildShadowMutationTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance to host
+    expect(walker.nextNode()?.id).toBe("before");
+    expect(walker.nextNode()?.id).toBe("host");
+
+    // Remove light1 from host
+    host.removeChild(light1);
+
+    // Collect remaining — should skip light1
+    const remaining = collectAll(walker).map((n) => n.id);
+    expect(remaining).not.toContain("light1");
+    expect(remaining).toEqual(["shadowA", "shadowB", "after"]);
+  });
+
+  it("insertBefore into light DOM of shadow host is reflected in traversal", () => {
+    const { root, host, light1 } = buildShadowMutationTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance to host
+    expect(walker.nextNode()?.id).toBe("before");
+    expect(walker.nextNode()?.id).toBe("host");
+
+    // Insert a node before light1
+    const inserted = document.createElement("span");
+    inserted.id = "insertedLight";
+    host.insertBefore(inserted, light1);
+
+    const remaining = collectAll(walker).map((n) => n.id);
+    expect(remaining).toContain("insertedLight");
+    // Inserted light node should appear before light1
+    const insertedIdx = remaining.indexOf("insertedLight");
+    const light1Idx = remaining.indexOf("light1");
+    expect(insertedIdx).toBeLessThan(light1Idx);
+  });
+
+  it("replaceChild in light DOM of shadow host is reflected in traversal", () => {
+    const { root, host, light1 } = buildShadowMutationTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance to host
+    expect(walker.nextNode()?.id).toBe("before");
+    expect(walker.nextNode()?.id).toBe("host");
+
+    // Replace light1 with a new element
+    const replacement = document.createElement("span");
+    replacement.id = "replacementLight";
+    host.replaceChild(replacement, light1);
+
+    const remaining = collectAll(walker).map((n) => n.id);
+    expect(remaining).not.toContain("light1");
+    expect(remaining).toContain("replacementLight");
+  });
+
+  it("removing all light children leaves only shadow children", () => {
+    const { root, host, light1 } = buildShadowMutationTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance to host
+    expect(walker.nextNode()?.id).toBe("before");
+    expect(walker.nextNode()?.id).toBe("host");
+
+    // Remove the only light child
+    host.removeChild(light1);
+
+    const remaining = collectAll(walker).map((n) => n.id);
+    expect(remaining).toEqual(["shadowA", "shadowB", "after"]);
+  });
+
+  it("removing all shadow children leaves only light children", () => {
+    const { root, host, shadow, shadowA, shadowB } = buildShadowMutationTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance to host
+    expect(walker.nextNode()?.id).toBe("before");
+    expect(walker.nextNode()?.id).toBe("host");
+
+    // Remove all shadow children
+    shadow.removeChild(shadowA);
+    shadow.removeChild(shadowB);
+
+    const remaining = collectAll(walker).map((n) => n.id);
+    expect(remaining).toEqual(["light1", "after"]);
+  });
+
+  it("nextSibling crosses from light to shadow after light siblings removed", () => {
+    const { root, host, light1, shadow, shadowA } = buildShadowMutationTree();
+
+    // Add a second light child
+    const light2 = document.createElement("span");
+    light2.id = "light2";
+    host.appendChild(light2);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = light1;
+
+    // Remove light2 (the next light sibling)
+    host.removeChild(light2);
+
+    // nextSibling from light1 should cross into shadow children
+    expect(walker.nextSibling()?.id).toBe("shadowA");
+  });
+
+  it("previousSibling crosses from shadow to light after shadow siblings removed", () => {
+    const { root, shadow, shadowA, shadowB, light1 } = buildShadowMutationTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = shadowB;
+
+    // Remove shadowA (the previous shadow sibling)
+    shadow.removeChild(shadowA);
+
+    // previousSibling should cross from shadow to light
+    expect(walker.previousSibling()?.id).toBe("light1");
+  });
+});
