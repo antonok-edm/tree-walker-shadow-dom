@@ -174,6 +174,7 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
     // DFS from currentNode to find the first acceptable descendant child,
     // building a proper stack path so that advance() (nextNode) can resume
     // correctly without revisiting nodes.
+    ensureStackFresh();
     const savedStack = saveStack();
     const savedCurrentNode = currentNode;
     try {
@@ -267,6 +268,7 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
   }
 
   function parentNode() {
+    ensureStackFresh();
     const savedStack = saveStack();
     const savedCurrentNode = currentNode;
     try {

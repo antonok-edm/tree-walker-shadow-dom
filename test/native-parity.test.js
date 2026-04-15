@@ -4526,6 +4526,130 @@ describe("native parity – DOM mutation with filters", () => {
   });
 });
 
+describe("native parity – DOM mutation: stale stack in parentNode() and firstChild()", () => {
+  it("parentNode() returns correct ancestor after currentNode is moved elsewhere", () => {
+    // Reproduce: navigate to a node, move that node to a different parent,
+    // then call parentNode().  The stack should be refreshed so parentNode()
+    // finds the new ancestor.
+    const { root, a, a1, b } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Navigate to a1 (child of a)
+    nativeWalker.nextNode(); // a
+    libWalker.nextNode();
+    nativeWalker.nextNode(); // a1
+    libWalker.nextNode();
+
+    // Move a1 to b
+    b.appendChild(a1);
+
+    // parentNode() should now reflect the new parent (b), not the old one (a)
+    const nativeResult = nativeWalker.parentNode();
+    const libResult = libWalker.parentNode();
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+
+  it("parentNode() returns null after currentNode is detached from root's tree", () => {
+    const { root, a, a1 } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Navigate to a1
+    nativeWalker.nextNode(); // a
+    libWalker.nextNode();
+    nativeWalker.nextNode(); // a1
+    libWalker.nextNode();
+
+    // Remove a1 from the tree entirely
+    a.removeChild(a1);
+
+    // parentNode() on a detached node — native returns null
+    const nativeResult = nativeWalker.parentNode();
+    const libResult = libWalker.parentNode();
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+
+  it("firstChild() works correctly after currentNode is moved to a node with different children", () => {
+    const { root, a, a1, b, b1 } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Navigate to a (has children a1, a2)
+    nativeWalker.nextNode(); // a
+    libWalker.nextNode();
+
+    // Move a under b (so a is now a child of b instead of root)
+    b.appendChild(a);
+
+    // firstChild() should still find a's children correctly
+    const nativeResult = nativeWalker.firstChild();
+    const libResult = libWalker.firstChild();
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+
+  it("firstChild() then nextNode() works after currentNode is moved", () => {
+    const { root, a, a1, a2, b } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Navigate to a
+    nativeWalker.nextNode(); // a
+    libWalker.nextNode();
+
+    // Move a under b
+    b.appendChild(a);
+
+    // firstChild should work
+    const nativeFC = nativeWalker.firstChild();
+    const libFC = libWalker.firstChild();
+    expect(libFC?.id ?? null).toBe(nativeFC?.id ?? null);
+
+    // nextNode from the child should also continue correctly
+    const nativeRemaining = collectAll(nativeWalker).map((n) => n.id ?? n.nodeName);
+    const libRemaining = collectAll(libWalker).map((n) => n.id ?? n.nodeName);
+    expect(libRemaining).toEqual(nativeRemaining);
+  });
+
+  it("parentNode() after moving currentNode to a different subtree returns new ancestor", () => {
+    // Build a tree where we move a deep node to a completely different branch
+    const { root, a, a1, b, b1, b1i, c } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Navigate to b1i (deep child of b > b1)
+    let n;
+    while ((n = nativeWalker.nextNode()) !== null && n !== b1i) {}
+    let l;
+    while ((l = libWalker.nextNode()) !== null && l !== b1i) {}
+    expect(nativeWalker.currentNode).toBe(b1i);
+    expect(libWalker.currentNode).toBe(b1i);
+
+    // Move b1i to be a child of 'c' instead
+    c.appendChild(b1i);
+
+    // parentNode should now return c, not b1
+    const nativeResult = nativeWalker.parentNode();
+    const libResult = libWalker.parentNode();
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+});
+
 describe("native parity – DOM mutation during backward traversal", () => {
   it("reflects an appended child during previousNode() traversal", () => {
     const { root, a, a1, a2, b, b1, b1i, c } = buildWiderTree();
