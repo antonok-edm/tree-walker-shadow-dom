@@ -1071,6 +1071,501 @@ describe("sibling lookup efficiency", () => {
   });
 });
 
+describe("shadow DOM + navigation methods + filters", () => {
+  // Helper to build a tree with a host that has light + shadow children:
+  //
+  //   root
+  //     └── host
+  //           ├── light1 (light DOM)
+  //           ├── light2 (light DOM)
+  //           └── [shadowRoot]
+  //                 ├── shadow1
+  //                 │     └── shadowDeep
+  //                 └── shadow2
+  //
+  function buildShadowFilterTree() {
+    const root = document.createElement("div");
+    root.id = "root";
+
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+
+    const light1 = document.createElement("span");
+    light1.id = "light1";
+    host.appendChild(light1);
+
+    const light2 = document.createElement("span");
+    light2.id = "light2";
+    host.appendChild(light2);
+
+    const shadow = host.attachShadow({ mode: "open" });
+
+    const shadow1 = document.createElement("div");
+    shadow1.id = "shadow1";
+    shadow.appendChild(shadow1);
+
+    const shadowDeep = document.createElement("em");
+    shadowDeep.id = "shadowDeep";
+    shadow1.appendChild(shadowDeep);
+
+    const shadow2 = document.createElement("div");
+    shadow2.id = "shadow2";
+    shadow.appendChild(shadow2);
+
+    return { root, host, light1, light2, shadow1, shadowDeep, shadow2 };
+  }
+
+  // --- previousNode() across shadow boundaries with FILTER_SKIP/FILTER_REJECT ---
+
+  describe("previousNode() across shadow boundaries with filters", () => {
+    it("previousNode with FILTER_SKIP on a shadow child skips to the next earlier node", () => {
+      const { root, host, light1, light2, shadow1, shadowDeep, shadow2 } = buildShadowFilterTree();
+      // Skip shadow1, so from shadowDeep previousNode should land on light2
+      const filter = (node) => {
+        if (node.id === "shadow1") return NodeFilter.FILTER_SKIP;
+        return NodeFilter.FILTER_ACCEPT;
+      };
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = shadowDeep;
+
+      // shadowDeep's parent shadow1 is SKIP, so previousNode should go to light2
+      const result = walker.previousNode();
+      expect(result?.id).toBe("light2");
+    });
+
+    it("previousNode with FILTER_REJECT on a shadow child skips its subtree", () => {
+      const { root, host, light2, shadow1, shadow2 } = buildShadowFilterTree();
+      // Reject shadow1 (which has shadowDeep child). From shadow2, previousNode
+      // should skip shadow1 and its children entirely, landing on light2.
+      const filter = (node) => {
+        if (node.id === "shadow1") return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      };
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = shadow2;
+
+      const result = walker.previousNode();
+      expect(result?.id).toBe("light2");
+    });
+
+    it("previousNode with FILTER_SKIP crosses from shadow back to light DOM", () => {
+      const { root, host, light1, light2, shadow1, shadow2 } = buildShadowFilterTree();
+      // Skip both shadow children; from shadow2 should end up at light2
+      const filter = (node) => {
+        if (node.id === "shadow1" || node.id === "shadow2") return NodeFilter.FILTER_SKIP;
+        return NodeFilter.FILTER_ACCEPT;
+      };
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = shadow2;
+
+      // shadow2 is current. previousNode: shadow1 is SKIP, descend into shadowDeep (ACCEPT)
+      const result = walker.previousNode();
+      expect(result?.id).toBe("shadowDeep");
+    });
+
+    it("previousNode with all shadow children rejected returns host", () => {
+      const { root, host, shadow2 } = buildShadowFilterTree();
+      // Reject everything in shadow except shadow2 (current)
+      const filter = (node) => {
+        if (node.id === "shadow1") return NodeFilter.FILTER_REJECT;
+        if (node.id === "light1" || node.id === "light2") return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      };
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = shadow2;
+
+      const result = walker.previousNode();
+      expect(result?.id).toBe("host");
+    });
+  });
+
+  // --- nextSibling()/previousSibling() across shadow boundaries with filters ---
+
+  describe("nextSibling()/previousSibling() across shadow boundaries with filters", () => {
+    it("nextSibling from light child to shadow child with FILTER_SKIP on intervening light sibling", () => {
+      const { root, host, light1, light2, shadow1 } = buildShadowFilterTree();
+      // Skip light2; nextSibling from light1 should skip to shadow1
+      const filter = (node) => {
+        if (node.id === "light2") return NodeFilter.FILTER_SKIP;
+        return NodeFilter.FILTER_ACCEPT;
+      };
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = light1;
+
+      const result = walker.nextSibling();
+      expect(result?.id).toBe("shadow1");
+    });
+
+    it("nextSibling from light to shadow with FILTER_REJECT on intervening light sibling", () => {
+      const { root, host, light1, light2, shadow1 } = buildShadowFilterTree();
+      // Reject light2; nextSibling from light1 should skip to shadow1
+      const filter = (node) => {
+        if (node.id === "light2") return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      };
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = light1;
+
+      const result = walker.nextSibling();
+      expect(result?.id).toBe("shadow1");
+    });
+
+    it("previousSibling from shadow child to light child with FILTER_SKIP on shadow sibling", () => {
+      const { root, host, light2, shadow1, shadow2 } = buildShadowFilterTree();
+      // Skip shadow1; previousSibling from shadow2 should descend into shadow1's
+      // children (shadowDeep) since it's SKIP, or if no acceptable descendant, go to light2
+      const filter = (node) => {
+        if (node.id === "shadow1") return NodeFilter.FILTER_SKIP;
+        return NodeFilter.FILTER_ACCEPT;
+      };
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = shadow2;
+
+      // shadow1 is SKIP, so previousSibling descends into its children.
+      // shadowDeep is the last (and only) child of shadow1 - it's ACCEPT
+      const result = walker.previousSibling();
+      expect(result?.id).toBe("shadowDeep");
+    });
+
+    it("previousSibling from shadow child to light child when all shadow siblings are rejected", () => {
+      const { root, host, light2, shadow1, shadow2 } = buildShadowFilterTree();
+      // Reject shadow1; previousSibling from shadow2 should skip to light2
+      const filter = (node) => {
+        if (node.id === "shadow1") return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      };
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = shadow2;
+
+      const result = walker.previousSibling();
+      expect(result?.id).toBe("light2");
+    });
+
+    it("nextSibling returns null when last shadow child and parent is ACCEPT", () => {
+      const { root, host, shadow2 } = buildShadowFilterTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = shadow2;
+
+      const result = walker.nextSibling();
+      expect(result).toBeNull();
+    });
+
+    it("previousSibling returns null when first light child and parent is ACCEPT", () => {
+      const { root, host, light1 } = buildShadowFilterTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = light1;
+
+      const result = walker.previousSibling();
+      expect(result).toBeNull();
+    });
+
+    it("nextSibling escapes through SKIP host to host's next sibling", () => {
+      // root
+      //   ├── host (SKIP)
+      //   │     └── [shadowRoot]
+      //   │           └── shadowChild
+      //   └── afterHost
+      const root = document.createElement("div");
+      root.id = "root";
+      const host = document.createElement("div");
+      host.id = "host";
+      root.appendChild(host);
+      const shadow = host.attachShadow({ mode: "open" });
+      const shadowChild = document.createElement("span");
+      shadowChild.id = "shadowChild";
+      shadow.appendChild(shadowChild);
+      const afterHost = document.createElement("div");
+      afterHost.id = "afterHost";
+      root.appendChild(afterHost);
+
+      const filter = (node) => {
+        if (node.id === "host") return NodeFilter.FILTER_SKIP;
+        return NodeFilter.FILTER_ACCEPT;
+      };
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = shadowChild;
+
+      const result = walker.nextSibling();
+      expect(result?.id).toBe("afterHost");
+    });
+  });
+
+  // --- lastChild() with mixed light + shadow children and filters ---
+
+  describe("lastChild() with mixed light + shadow children and filters", () => {
+    it("lastChild returns last shadow child when no filter", () => {
+      const { root, host, shadow2 } = buildShadowFilterTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.currentNode = host;
+
+      const result = walker.lastChild();
+      expect(result?.id).toBe("shadow2");
+    });
+
+    it("lastChild skips rejected shadow children and returns the next earlier one", () => {
+      const { root, host, shadow1, shadowDeep } = buildShadowFilterTree();
+      // Reject shadow2, so lastChild of host should be shadowDeep (child of shadow1)
+      // or shadow1 itself
+      const filter = (node) => {
+        if (node.id === "shadow2") return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      };
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = host;
+
+      const result = walker.lastChild();
+      expect(result?.id).toBe("shadow1");
+    });
+
+    it("lastChild descends through SKIP shadow children", () => {
+      const { root, host, shadowDeep } = buildShadowFilterTree();
+      // Skip shadow2 (no children) and shadow1 (has shadowDeep).
+      // lastChild should try shadow2 first (SKIP, no children), then
+      // shadow1 (SKIP, descend into shadowDeep which is ACCEPT)
+      const filter = (node) => {
+        if (node.id === "shadow1" || node.id === "shadow2") return NodeFilter.FILTER_SKIP;
+        return NodeFilter.FILTER_ACCEPT;
+      };
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = host;
+
+      const result = walker.lastChild();
+      expect(result?.id).toBe("shadowDeep");
+    });
+
+    it("lastChild falls back to light children when all shadow children are rejected", () => {
+      const { root, host, light2 } = buildShadowFilterTree();
+      // Reject all shadow children
+      const filter = (node) => {
+        if (node.id === "shadow1" || node.id === "shadow2") return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      };
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = host;
+
+      const result = walker.lastChild();
+      expect(result?.id).toBe("light2");
+    });
+
+    it("lastChild returns null when all children are rejected", () => {
+      const { root, host } = buildShadowFilterTree();
+      const filter = () => NodeFilter.FILTER_REJECT;
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = host;
+
+      const result = walker.lastChild();
+      expect(result).toBeNull();
+    });
+  });
+
+  // --- firstChild() skipping or rejecting shadow children ---
+
+  describe("firstChild() skipping or rejecting shadow children", () => {
+    it("firstChild skips over shadow child to its descendants", () => {
+      const { root, host, shadow1, shadowDeep } = buildShadowFilterTree();
+      // Skip shadow1; firstChild of host should be light1 (a light child comes first)
+      // Actually light1 is the first child, which is ACCEPT. Let's test when
+      // light children are skipped and we need to enter shadow.
+      const filter = (node) => {
+        if (node.id === "light1" || node.id === "light2") return NodeFilter.FILTER_SKIP;
+        return NodeFilter.FILTER_ACCEPT;
+      };
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = host;
+
+      // light1 and light2 are SKIP (no element children), so firstChild
+      // should proceed to shadow1 which is ACCEPT
+      const result = walker.firstChild();
+      expect(result?.id).toBe("shadow1");
+    });
+
+    it("firstChild rejects shadow child and skips to next sibling", () => {
+      const { root, host, shadow2 } = buildShadowFilterTree();
+      // Reject light1, light2, shadow1; firstChild should be shadow2
+      const filter = (node) => {
+        if (node.id === "light1" || node.id === "light2" || node.id === "shadow1") {
+          return NodeFilter.FILTER_REJECT;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      };
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = host;
+
+      const result = walker.firstChild();
+      expect(result?.id).toBe("shadow2");
+    });
+
+    it("firstChild descends into SKIP shadow child to find acceptable descendant", () => {
+      const { root, host, shadowDeep } = buildShadowFilterTree();
+      // Skip light1, light2, shadow1, shadow2; firstChild should descend through
+      // shadow1 (SKIP) into shadowDeep (ACCEPT)
+      const filter = (node) => {
+        if (node.id === "light1" || node.id === "light2" ||
+            node.id === "shadow1" || node.id === "shadow2") {
+          return NodeFilter.FILTER_SKIP;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      };
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = host;
+
+      const result = walker.firstChild();
+      expect(result?.id).toBe("shadowDeep");
+    });
+
+    it("firstChild returns null when all shadow and light children are rejected", () => {
+      const { root, host } = buildShadowFilterTree();
+      const filter = () => NodeFilter.FILTER_REJECT;
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = host;
+
+      const result = walker.firstChild();
+      expect(result).toBeNull();
+    });
+
+    it("firstChild into shadow when host has only shadow children", () => {
+      const root = document.createElement("div");
+      const host = document.createElement("div");
+      host.id = "host";
+      root.appendChild(host);
+      const shadow = host.attachShadow({ mode: "open" });
+      const s1 = document.createElement("span");
+      s1.id = "s1";
+      const s2 = document.createElement("span");
+      s2.id = "s2";
+      shadow.appendChild(s1);
+      shadow.appendChild(s2);
+
+      // Skip s1, firstChild should be s2
+      const filter = (node) => {
+        if (node.id === "s1") return NodeFilter.FILTER_SKIP;
+        return NodeFilter.FILTER_ACCEPT;
+      };
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+      walker.currentNode = host;
+
+      const result = walker.firstChild();
+      expect(result?.id).toBe("s2");
+    });
+  });
+
+  // --- Interleaved forward/backward navigation with shadow DOM ---
+
+  describe("interleaved forward/backward navigation with shadow DOM", () => {
+    it("nextNode then previousNode returns to the same node", () => {
+      const { root, host, light1, light2, shadow1 } = buildShadowFilterTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+      walker.nextNode(); // host
+      walker.nextNode(); // light1
+      walker.nextNode(); // light2
+      expect(walker.currentNode.id).toBe("light2");
+
+      const next = walker.nextNode(); // shadow1
+      expect(next?.id).toBe("shadow1");
+
+      const prev = walker.previousNode(); // back to light2
+      expect(prev?.id).toBe("light2");
+    });
+
+    it("firstChild then previousSibling then nextSibling round-trips", () => {
+      const { root, host, light1, light2 } = buildShadowFilterTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+      walker.firstChild(); // host
+      walker.firstChild(); // light1
+      const ns = walker.nextSibling(); // light2
+      expect(ns?.id).toBe("light2");
+
+      const ps = walker.previousSibling(); // light1
+      expect(ps?.id).toBe("light1");
+
+      const ns2 = walker.nextSibling(); // light2 again
+      expect(ns2?.id).toBe("light2");
+    });
+
+    it("lastChild then nextNode continues traversal correctly", () => {
+      // root
+      //   ├── host (with shadow)
+      //   └── afterHost
+      const root = document.createElement("div");
+      root.id = "root";
+      const host = document.createElement("div");
+      host.id = "host";
+      root.appendChild(host);
+      const shadow = host.attachShadow({ mode: "open" });
+      const shadowChild = document.createElement("span");
+      shadowChild.id = "shadowChild";
+      shadow.appendChild(shadowChild);
+      const afterHost = document.createElement("div");
+      afterHost.id = "afterHost";
+      root.appendChild(afterHost);
+
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.firstChild(); // host
+      walker.lastChild(); // shadowChild (last child of host)
+      expect(walker.currentNode.id).toBe("shadowChild");
+
+      const next = walker.nextNode(); // afterHost
+      expect(next?.id).toBe("afterHost");
+    });
+
+    it("parentNode from shadow then firstChild re-enters shadow", () => {
+      const { root, host, light1, shadow1, shadowDeep } = buildShadowFilterTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+      // Navigate deep into shadow
+      walker.currentNode = shadowDeep;
+      expect(walker.currentNode.id).toBe("shadowDeep");
+
+      // Go up to host
+      walker.parentNode(); // shadow1
+      walker.parentNode(); // host
+      expect(walker.currentNode.id).toBe("host");
+
+      // firstChild should re-enter, starting with light1
+      const fc = walker.firstChild();
+      expect(fc?.id).toBe("light1");
+    });
+
+    it("interleaved nextSibling and previousNode across shadow boundary", () => {
+      const { root, host, light1, light2, shadow1, shadowDeep, shadow2 } = buildShadowFilterTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+      walker.currentNode = light1;
+      walker.nextSibling(); // light2
+      walker.nextSibling(); // shadow1
+      expect(walker.currentNode.id).toBe("shadow1");
+
+      // previousNode from shadow1 should go to light2 (previous in document order)
+      const prev = walker.previousNode();
+      expect(prev?.id).toBe("light2");
+    });
+
+    it("full forward walk then full backward walk through shadow DOM", () => {
+      const { root, host, light1, light2, shadow1, shadowDeep, shadow2 } = buildShadowFilterTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+      // Forward walk
+      const forward = [];
+      let node;
+      while ((node = walker.nextNode()) !== null) {
+        forward.push(node.id);
+      }
+      expect(forward).toEqual(["host", "light1", "light2", "shadow1", "shadowDeep", "shadow2"]);
+
+      // Backward walk
+      const backward = [];
+      while ((node = walker.previousNode()) !== null) {
+        backward.push(node.id);
+      }
+      // previousNode() can return root when it's visible and acceptable
+      expect(backward).toEqual(["shadowDeep", "shadow1", "light2", "light1", "host", "root"]);
+    });
+  });
+});
+
 describe("deeply nested trees", () => {
   it("handles a deeply nested chain of elements", () => {
     const root = document.createElement("div");
