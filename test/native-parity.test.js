@@ -634,6 +634,16 @@ describe("native parity – filter property", () => {
     expect(nativeWalker.filter).toBe(filter);
     expect(libWalker.filter).toBe(filter);
   });
+
+  it(".filter returns the function when a plain function filter is passed", () => {
+    const { root } = buildSimpleTree();
+    const filter = () => NodeFilter.FILTER_ACCEPT;
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ALL, filter);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ALL, filter);
+
+    expect(nativeWalker.filter).toBe(filter);
+    expect(libWalker.filter).toBe(filter);
+  });
 });
 
 describe("native parity – navigation methods", () => {
