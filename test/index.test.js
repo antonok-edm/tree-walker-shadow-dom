@@ -1,0 +1,460 @@
+import { describe, it, expect, beforeEach } from "vitest";
+import createTreeWalker from "../src/index.js";
+
+// Helper: collect all nodes returned by nextNode() into an array
+function collectAll(walker) {
+  const nodes = [];
+  let node;
+  while ((node = walker.nextNode()) !== null) {
+    nodes.push(node);
+  }
+  return nodes;
+}
+
+// Helper: build a simple DOM tree and return references to named nodes
+//
+//   <div id="root">
+//     <p id="p1">
+//       "hello"
+//       <span id="span1">"world"</span>
+//     </p>
+//     <p id="p2">"foo"</p>
+//   </div>
+//
+function buildSimpleTree() {
+  const root = document.createElement("div");
+  root.id = "root";
+
+  const p1 = document.createElement("p");
+  p1.id = "p1";
+  const text1 = document.createTextNode("hello");
+  const span1 = document.createElement("span");
+  span1.id = "span1";
+  const text2 = document.createTextNode("world");
+  span1.appendChild(text2);
+  p1.appendChild(text1);
+  p1.appendChild(span1);
+
+  const p2 = document.createElement("p");
+  p2.id = "p2";
+  const text3 = document.createTextNode("foo");
+  p2.appendChild(text3);
+
+  root.appendChild(p1);
+  root.appendChild(p2);
+
+  return { root, p1, p2, span1, text1, text2, text3 };
+}
+
+describe("basic DFS traversal", () => {
+  it("visits all nodes in depth-first pre-order", () => {
+    const { root, p1, text1, span1, text2, p2, text3 } = buildSimpleTree();
+    const walker = createTreeWalker(root);
+    const visited = collectAll(walker);
+
+    expect(visited).toEqual([p1, text1, span1, text2, p2, text3]);
+  });
+
+  it("does not include the root node itself", () => {
+    const { root } = buildSimpleTree();
+    const walker = createTreeWalker(root);
+    const visited = collectAll(walker);
+
+    expect(visited).not.toContain(root);
+  });
+
+  it("returns null when there are no more nodes", () => {
+    const { root } = buildSimpleTree();
+    const walker = createTreeWalker(root);
+    collectAll(walker); // exhaust all nodes
+    expect(walker.nextNode()).toBeNull();
+    expect(walker.nextNode()).toBeNull(); // calling again still returns null
+  });
+
+  it("handles an empty root (no children)", () => {
+    const root = document.createElement("div");
+    const walker = createTreeWalker(root);
+    expect(walker.nextNode()).toBeNull();
+  });
+
+  it("handles a single child", () => {
+    const root = document.createElement("div");
+    const child = document.createElement("span");
+    root.appendChild(child);
+
+    const walker = createTreeWalker(root);
+    expect(walker.nextNode()).toBe(child);
+    expect(walker.nextNode()).toBeNull();
+  });
+});
+
+describe("whatToShow filtering", () => {
+  it("SHOW_ALL returns all nodes", () => {
+    const { root, p1, text1, span1, text2, p2, text3 } = buildSimpleTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ALL);
+    const visited = collectAll(walker);
+
+    expect(visited).toEqual([p1, text1, span1, text2, p2, text3]);
+  });
+
+  it("SHOW_ELEMENT returns only element nodes", () => {
+    const { root, p1, span1, p2 } = buildSimpleTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const visited = collectAll(walker);
+
+    expect(visited).toEqual([p1, span1, p2]);
+  });
+
+  it("SHOW_TEXT returns only text nodes", () => {
+    const { root, text1, text2, text3 } = buildSimpleTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const visited = collectAll(walker);
+
+    expect(visited).toEqual([text1, text2, text3]);
+  });
+
+  it("SHOW_ELEMENT still descends through non-element nodes", () => {
+    // Ensure that even though text nodes are not returned,
+    // the traversal still passes through them to find deeper elements
+    const root = document.createElement("div");
+    const child = document.createElement("p");
+    const grandchild = document.createElement("span");
+    child.appendChild(grandchild);
+    root.appendChild(child);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const visited = collectAll(walker);
+
+    expect(visited).toEqual([child, grandchild]);
+  });
+});
+
+describe("filter parameter", () => {
+  it("null filter accepts all visible nodes", () => {
+    const { root, p1, text1, span1, text2, p2, text3 } = buildSimpleTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ALL, null);
+    const visited = collectAll(walker);
+
+    expect(visited).toEqual([p1, text1, span1, text2, p2, text3]);
+  });
+
+  it("supports filter as a function", () => {
+    const { root, p1, p2 } = buildSimpleTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, (node) => {
+      return node.tagName === "P"
+        ? NodeFilter.FILTER_ACCEPT
+        : NodeFilter.FILTER_SKIP;
+    });
+    const visited = collectAll(walker);
+
+    expect(visited).toEqual([p1, p2]);
+  });
+
+  it("supports filter as an object with acceptNode method", () => {
+    const { root, p1, p2 } = buildSimpleTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
+      acceptNode(node) {
+        return node.tagName === "P"
+          ? NodeFilter.FILTER_ACCEPT
+          : NodeFilter.FILTER_SKIP;
+      },
+    });
+    const visited = collectAll(walker);
+
+    expect(visited).toEqual([p1, p2]);
+  });
+
+  it("FILTER_SKIP skips the node but still descends into children", () => {
+    const { root, text1, span1, text2, text3 } = buildSimpleTree();
+    // Skip all <p> elements, but still traverse into their children
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ALL, (node) => {
+      if (node.nodeType === Node.ELEMENT_NODE && node.tagName === "P") {
+        return NodeFilter.FILTER_SKIP;
+      }
+      return NodeFilter.FILTER_ACCEPT;
+    });
+    const visited = collectAll(walker);
+
+    // p1 and p2 are skipped, but their children should still appear
+    expect(visited).toContain(text1);
+    expect(visited).toContain(span1);
+    expect(visited).toContain(text2);
+    expect(visited).toContain(text3);
+  });
+
+  it("FILTER_REJECT skips the node and its entire subtree", () => {
+    const { root, p2, text3 } = buildSimpleTree();
+    // Reject the first <p> entirely (p1 and all its children)
+    let firstP = true;
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ALL, (node) => {
+      if (
+        node.nodeType === Node.ELEMENT_NODE &&
+        node.tagName === "P" &&
+        firstP
+      ) {
+        firstP = false;
+        return NodeFilter.FILTER_REJECT;
+      }
+      return NodeFilter.FILTER_ACCEPT;
+    });
+    const visited = collectAll(walker);
+
+    // p1, text1, span1, text2 should all be missing
+    expect(visited).toEqual([p2, text3]);
+  });
+
+  it("normalizes boolean true to FILTER_ACCEPT", () => {
+    const { root, p1, text1, span1, text2, p2, text3 } = buildSimpleTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ALL, () => true);
+    const visited = collectAll(walker);
+
+    expect(visited).toEqual([p1, text1, span1, text2, p2, text3]);
+  });
+
+  it("normalizes boolean false to FILTER_SKIP", () => {
+    const { root } = buildSimpleTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ALL, () => false);
+    const visited = collectAll(walker);
+
+    // FILTER_SKIP means skip every node but still descend — since no node
+    // is ever accepted, the result should be empty
+    expect(visited).toEqual([]);
+  });
+
+  it("treats a filter object without acceptNode as no filter", () => {
+    const { root, p1, text1, span1, text2, p2, text3 } = buildSimpleTree();
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ALL, {});
+    const visited = collectAll(walker);
+
+    expect(visited).toEqual([p1, text1, span1, text2, p2, text3]);
+  });
+});
+
+describe("shadow DOM traversal", () => {
+  it("traverses into shadow roots", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild = document.createElement("span");
+    shadowChild.id = "shadow-child";
+    shadow.appendChild(shadowChild);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const visited = collectAll(walker);
+
+    expect(visited).toContain(host);
+    expect(visited).toContain(shadowChild);
+  });
+
+  it("includes both light DOM and shadow DOM children", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    root.appendChild(host);
+
+    // Light DOM child
+    const lightChild = document.createElement("span");
+    lightChild.id = "light";
+    host.appendChild(lightChild);
+
+    // Shadow DOM child
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild = document.createElement("span");
+    shadowChild.id = "shadow";
+    shadow.appendChild(shadowChild);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const visited = collectAll(walker);
+
+    expect(visited).toContain(lightChild);
+    expect(visited).toContain(shadowChild);
+  });
+
+  it("light DOM children appear before shadow DOM children", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    root.appendChild(host);
+
+    const lightChild = document.createElement("span");
+    lightChild.id = "light";
+    host.appendChild(lightChild);
+
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild = document.createElement("span");
+    shadowChild.id = "shadow";
+    shadow.appendChild(shadowChild);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const visited = collectAll(walker);
+
+    const lightIndex = visited.indexOf(lightChild);
+    const shadowIndex = visited.indexOf(shadowChild);
+    expect(lightIndex).toBeLessThan(shadowIndex);
+  });
+
+  it("handles nested shadow roots", () => {
+    const root = document.createElement("div");
+
+    // Outer host
+    const outerHost = document.createElement("div");
+    outerHost.id = "outer-host";
+    root.appendChild(outerHost);
+    const outerShadow = outerHost.attachShadow({ mode: "open" });
+
+    // Inner host inside outer shadow
+    const innerHost = document.createElement("div");
+    innerHost.id = "inner-host";
+    outerShadow.appendChild(innerHost);
+    const innerShadow = innerHost.attachShadow({ mode: "open" });
+
+    // Deepest node
+    const deepNode = document.createElement("span");
+    deepNode.id = "deep";
+    innerShadow.appendChild(deepNode);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const visited = collectAll(walker);
+
+    expect(visited).toContain(outerHost);
+    expect(visited).toContain(innerHost);
+    expect(visited).toContain(deepNode);
+  });
+
+  it("applies whatToShow and filter inside shadow DOM", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    root.appendChild(host);
+
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowText = document.createTextNode("shadow text");
+    const shadowSpan = document.createElement("span");
+    shadow.appendChild(shadowText);
+    shadow.appendChild(shadowSpan);
+
+    // Only show elements — the shadow text node should be excluded
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const visited = collectAll(walker);
+
+    expect(visited).toContain(host);
+    expect(visited).toContain(shadowSpan);
+    expect(visited).not.toContain(shadowText);
+  });
+});
+
+describe("navigation methods", () => {
+  describe("currentNode", () => {
+    it("starts at the root", () => {
+      const { root } = buildSimpleTree();
+      const walker = createTreeWalker(root);
+      expect(walker.currentNode).toBe(root);
+    });
+
+    it("updates after nextNode()", () => {
+      const { root, p1 } = buildSimpleTree();
+      const walker = createTreeWalker(root);
+      walker.nextNode();
+      expect(walker.currentNode).toBe(p1);
+    });
+  });
+
+  describe("firstChild()", () => {
+    it("moves to the first acceptable child", () => {
+      const { root, p1 } = buildSimpleTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      const result = walker.firstChild();
+
+      expect(result).toBe(p1);
+      expect(walker.currentNode).toBe(p1);
+    });
+
+    it("returns null if there are no acceptable children", () => {
+      const root = document.createElement("div");
+      const text = document.createTextNode("hello");
+      root.appendChild(text);
+
+      // Only show elements — the text node won't match
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      const result = walker.firstChild();
+
+      expect(result).toBeNull();
+    });
+
+    it("skips FILTER_REJECT children in firstChild", () => {
+      const root = document.createElement("div");
+      const bad = document.createElement("span");
+      bad.className = "bad";
+      const good = document.createElement("span");
+      good.className = "good";
+      root.appendChild(bad);
+      root.appendChild(good);
+
+      const walker = createTreeWalker(
+        root,
+        NodeFilter.SHOW_ELEMENT,
+        (node) => {
+          return node.className === "bad"
+            ? NodeFilter.FILTER_REJECT
+            : NodeFilter.FILTER_ACCEPT;
+        },
+      );
+      const result = walker.firstChild();
+
+      expect(result).toBe(good);
+    });
+  });
+
+  describe("parentNode()", () => {
+    it("moves back to the parent", () => {
+      const { root, p1 } = buildSimpleTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      walker.nextNode(); // at p1
+
+      const result = walker.parentNode();
+      expect(result).toBe(root);
+      expect(walker.currentNode).toBe(root);
+    });
+
+    it("returns null when already at root", () => {
+      const { root } = buildSimpleTree();
+      const walker = createTreeWalker(root);
+      const result = walker.parentNode();
+
+      expect(result).toBeNull();
+      expect(walker.currentNode).toBe(root);
+    });
+
+    it("can navigate parent then continue with nextNode", () => {
+      const { root, p1, span1 } = buildSimpleTree();
+      const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+      walker.nextNode(); // p1
+      walker.nextNode(); // span1
+      expect(walker.currentNode).toBe(span1);
+
+      walker.parentNode(); // back to p1
+      expect(walker.currentNode).toBe(p1);
+    });
+  });
+});
+
+describe("deeply nested trees", () => {
+  it("handles a deeply nested chain of elements", () => {
+    const root = document.createElement("div");
+    let current = root;
+    const chain = [];
+
+    for (let i = 0; i < 50; i++) {
+      const child = document.createElement("div");
+      current.appendChild(child);
+      chain.push(child);
+      current = child;
+    }
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const visited = collectAll(walker);
+
+    expect(visited).toEqual(chain);
+  });
+});
