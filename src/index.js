@@ -63,37 +63,82 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
 
   // Traversal stack
   const stack = [{
+    // DOM node represented by the frame
     node: root,
-    children: getChildren(root),
-    index: -1
+    // last child of `node` that was visited/consumed by the traversal
+    childRef: null
   }];
 
   let currentNode = root;
 
+  // Given a frame, return the index of the next child to visit.
+  // If childRef is still in the live children, returns indexOf(childRef) + 1.
+  // If childRef was removed, falls back to the stored index hint.
+  function nextChildIndex(frame) {
+    if (frame.childRef === null) return 0;
+    const children = getChildren(frame.node);
+    const idx = children.indexOf(frame.childRef);
+    if (idx >= 0) return idx + 1;
+    // childRef was removed from the DOM.  Use _indexHint (the index that was
+    // current when childRef was set) as a best-effort fallback.  Clamp it so
+    // we never exceed the (possibly shorter) live children length.
+    const hint = frame._indexHint !== undefined ? frame._indexHint + 1 : 0;
+    return Math.min(hint, children.length);
+  }
+
   // Save a snapshot of the stack so it can be restored if a filter throws.
   function saveStack() {
-    return stack.map(frame => ({ node: frame.node, children: frame.children, index: frame.index }));
+    return stack.map(frame => ({
+      node: frame.node,
+      childRef: frame.childRef,
+      _indexHint: frame._indexHint
+    }));
   }
 
   // Restore the stack from a snapshot.
   function restoreStack(snapshot) {
     stack.length = 0;
     for (const frame of snapshot) {
-      stack.push({ node: frame.node, children: frame.children, index: frame.index });
+      stack.push({
+        node: frame.node,
+        childRef: frame.childRef,
+        _indexHint: frame._indexHint
+      });
+    }
+  }
+
+  // Check whether the live DOM still connects currentNode to the stack.
+  // If currentNode was removed (detached), rebuild the stack so that
+  // subsequent navigation operates from its actual (disconnected) position,
+  // matching the native TreeWalker's live-DOM behaviour.
+  function ensureStackFresh() {
+    if (stack.length < 2) return;
+    // The top of the stack should be currentNode.  Verify that the parent
+    // frame's node is still the logical parent of currentNode.
+    const topNode = stack[stack.length - 1].node;
+    if (topNode !== currentNode) return; // stack was already adjusted
+    const parentFrame = stack[stack.length - 2];
+    const liveParent = getLogicalParent(currentNode);
+    if (liveParent !== parentFrame.node) {
+      // currentNode has been moved or removed — rebuild from the live DOM.
+      rebuildStack(currentNode);
     }
   }
 
   function advance() {
     while (stack.length) {
       const top = stack[stack.length - 1];
-      top.index++;
+      const children = getChildren(top.node);
+      const idx = nextChildIndex(top);
 
-      if (top.index >= top.children.length) {
+      if (idx >= children.length) {
         stack.pop();
         continue;
       }
 
-      const node = top.children[top.index];
+      const node = children[idx];
+      top.childRef = node;
+      top._indexHint = idx;
 
       // Always descend unless explicitly rejected
       let decision = NodeFilter.FILTER_ACCEPT;
@@ -111,8 +156,7 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
       // Descend into children (DFS)
       stack.push({
         node,
-        children: getChildren(node),
-        index: -1
+        childRef: null
       });
 
       if (visible && decision === NodeFilter.FILTER_ACCEPT) {
@@ -143,8 +187,9 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
 
   function firstChildImpl() {
     const pendingFrames = [];
+    const currentChildren = getChildren(currentNode);
     const searchStack = [{
-      children: getChildren(currentNode),
+      children: currentChildren,
       index: -1,
       parentNode: currentNode
     }];
@@ -171,11 +216,9 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
       if (decision === NodeFilter.FILTER_REJECT) continue;
 
       // Push a pending frame for this node (we descend into it)
-      const nodeChildren = getChildren(node);
       pendingFrames.push({
         node,
-        children: nodeChildren,
-        index: -1
+        childRef: null
       });
 
       if (visible && decision === NodeFilter.FILTER_ACCEPT) {
@@ -186,17 +229,18 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
         // Update currentNode's stack frame to reflect which child we
         // descended through (searchStack[0] tracks currentNode's children).
         const currentTop = stack[stack.length - 1];
-        currentTop.children = searchStack[0].children;
-        currentTop.index = searchStack[0].index;
+        currentTop.childRef = searchStack[0].children[searchStack[0].index];
+        currentTop._indexHint = searchStack[0].index;
 
         // Push frames for each intermediate (skipped/invisible) node and
-        // the found node itself. Intermediate frames get their index set
-        // from the next searchStack level; the final frame keeps index: -1.
+        // the found node itself. Intermediate frames record which child was
+        // descended through; the final frame keeps childRef: null.
         for (let i = 0; i < pendingFrames.length; i++) {
           const frame = pendingFrames[i];
           if (i < searchStack.length - 1) {
-            frame.index = searchStack[i + 1].index;
-            frame.children = searchStack[i + 1].children;
+            const ss = searchStack[i + 1];
+            frame.childRef = ss.children[ss.index];
+            frame._indexHint = ss.index;
           }
           stack.push(frame);
         }
@@ -206,6 +250,7 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
       }
 
       // FILTER_SKIP or not visible — descend into this node's children
+      const nodeChildren = getChildren(node);
       if (nodeChildren.length) {
         searchStack.push({
           children: nodeChildren,
@@ -240,12 +285,12 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
     for (let i = stack.length - 2; i >= 0; i--) {
       const ancestor = stack[i].node;
       if (isVisible(ancestor) && accept(ancestor) === NodeFilter.FILTER_ACCEPT) {
-        // Pop the stack down to this ancestor and reset its index so that
+        // Pop the stack down to this ancestor and reset its childRef so that
         // subsequent nextNode()/firstChild() calls re-enter the subtree
         // from the beginning, matching native TreeWalker behavior.
         stack.length = i + 1;
-        stack[i].index = -1;
-        stack[i].children = getChildren(ancestor);
+        stack[i].childRef = null;
+        stack[i]._indexHint = undefined;
         currentNode = ancestor;
         return currentNode;
       }
@@ -254,6 +299,7 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
   }
 
   function nextNode() {
+    ensureStackFresh();
     const savedStack = saveStack();
     const savedCurrentNode = currentNode;
     try {
@@ -341,31 +387,19 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
     return null;
   }
 
-  // Cache for sibling lookups: avoids re-computing getChildren(parent) and
-  // indexOf(node) when consecutive calls share the same parent.
-  let _siblingCacheParent = null;
-  let _siblingCacheSiblings = null;
-
-  function getSiblingsOf(node) {
+  function findPreviousSiblingOf(node) {
     const parent = getLogicalParent(node);
     if (!parent) return null;
-    if (_siblingCacheParent === parent) return _siblingCacheSiblings;
-    _siblingCacheParent = parent;
-    _siblingCacheSiblings = getChildren(parent);
-    return _siblingCacheSiblings;
-  }
-
-  function findPreviousSiblingOf(node) {
-    const siblings = getSiblingsOf(node);
-    if (!siblings) return null;
+    const siblings = getChildren(parent);
     const idx = siblings.indexOf(node);
     if (idx > 0) return siblings[idx - 1];
     return null;
   }
 
   function findNextSiblingOf(node) {
-    const siblings = getSiblingsOf(node);
-    if (!siblings) return null;
+    const parent = getLogicalParent(node);
+    if (!parent) return null;
+    const siblings = getChildren(parent);
     const idx = siblings.indexOf(node);
     if (idx >= 0 && idx < siblings.length - 1) return siblings[idx + 1];
     return null;
@@ -386,14 +420,15 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
   function lastChildImpl() {
     // Find the last acceptable child of currentNode, searching in reverse.
     // For FILTER_SKIP nodes, descend into their children (also in reverse).
+    const children = getChildren(currentNode);
     const searchStack = [{
-      children: getChildren(currentNode),
+      children,
       index: null, // will start from end
     }];
 
     // Initialize: start from last child
-    if (searchStack[0].children.length > 0) {
-      searchStack[0].index = searchStack[0].children.length; // will be decremented
+    if (children.length > 0) {
+      searchStack[0].index = children.length; // will be decremented
     } else {
       return null;
     }
@@ -643,10 +678,14 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
 
     if (reachedRoot) {
       // Normal case: targetNode is inside root's subtree.
-      // Root frame
+      // Root frame — childRef points to the child we descended through.
+      const childRef = path.length > 0 ? path[0] : null;
       const rootChildren = getChildren(root);
-      let idx = path.length > 0 ? rootChildren.indexOf(path[0]) : -1;
-      stack.push({ node: root, children: rootChildren, index: idx });
+      stack.push({
+        node: root,
+        childRef,
+        _indexHint: childRef ? rootChildren.indexOf(childRef) : undefined
+      });
     }
     // If root was not reached, targetNode is outside root's subtree.
     // Do not include root in the stack so that navigation methods
@@ -656,12 +695,14 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
     // Intermediate frames (or all frames when outside root)
     for (let i = 0; i < path.length; i++) {
       const frameNode = path[i];
-      const frameChildren = getChildren(frameNode);
-      let frameIdx = -1;
+      let childRef = null;
+      let _indexHint;
       if (i + 1 < path.length) {
-        frameIdx = frameChildren.indexOf(path[i + 1]);
+        childRef = path[i + 1];
+        const frameChildren = getChildren(frameNode);
+        _indexHint = frameChildren.indexOf(childRef);
       }
-      stack.push({ node: frameNode, children: frameChildren, index: frameIdx });
+      stack.push({ node: frameNode, childRef, _indexHint });
     }
   }
 

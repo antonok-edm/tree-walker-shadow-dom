@@ -3858,3 +3858,774 @@ describe("native parity – interleaved lastChild / previousSibling / nextNode s
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// DOM mutation during traversal
+//
+// The native TreeWalker operates on a live DOM — it reads the current state
+// of the tree at each navigation step.  These tests verify that the library
+// behaves identically when the DOM is mutated between navigation calls.
+// ---------------------------------------------------------------------------
+
+describe("native parity – appendChild during traversal", () => {
+  it("visits a child appended to root after traversal has started", () => {
+    const { root, a } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance both to 'a'
+    const nn = nativeWalker.nextNode();
+    const ln = libWalker.nextNode();
+    expect(nn).toBe(a);
+    expect(ln).toBe(a);
+
+    // Mutate: append a new child to root
+    const newChild = document.createElement("div");
+    newChild.id = "appended";
+    root.appendChild(newChild);
+
+    // Collect remaining
+    const nativeRemaining = collectAll(nativeWalker).map((n) => n.id ?? n.nodeName);
+    const libRemaining = collectAll(libWalker).map((n) => n.id ?? n.nodeName);
+    expect(libRemaining).toEqual(nativeRemaining);
+  });
+
+  it("visits a child appended to an unvisited node", () => {
+    const { root, a, b } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance both to 'a'
+    nativeWalker.nextNode();
+    libWalker.nextNode();
+
+    // Mutate: append a new child to 'b' (not yet visited)
+    const newChild = document.createElement("em");
+    newChild.id = "b-new";
+    b.appendChild(newChild);
+
+    const nativeRemaining = collectAll(nativeWalker).map((n) => n.id ?? n.nodeName);
+    const libRemaining = collectAll(libWalker).map((n) => n.id ?? n.nodeName);
+    expect(libRemaining).toEqual(nativeRemaining);
+  });
+
+  it("visits a child appended to a node whose children were already snapshotted", () => {
+    const { root, a, a1 } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance both to 'a', then to 'a1' (descending into a's children)
+    nativeWalker.nextNode(); // a
+    libWalker.nextNode(); // a
+    nativeWalker.nextNode(); // a1
+    libWalker.nextNode(); // a1
+
+    // Mutate: append a new child to 'a' (already descended into)
+    const newChild = document.createElement("span");
+    newChild.id = "a3";
+    a.appendChild(newChild);
+
+    const nativeRemaining = collectAll(nativeWalker).map((n) => n.id ?? n.nodeName);
+    const libRemaining = collectAll(libWalker).map((n) => n.id ?? n.nodeName);
+    expect(libRemaining).toEqual(nativeRemaining);
+  });
+
+  it("finds an appended child via firstChild()", () => {
+    const root = document.createElement("div");
+    root.id = "root";
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Root starts with no children
+    expect(nativeWalker.firstChild()).toBeNull();
+    expect(libWalker.firstChild()).toBeNull();
+
+    // Mutate: add a child
+    const child = document.createElement("span");
+    child.id = "dynamic";
+    root.appendChild(child);
+
+    // firstChild should now find it
+    const nativeResult = nativeWalker.firstChild();
+    const libResult = libWalker.firstChild();
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+
+  it("visits a deeply appended node after ancestor was already pushed to stack", () => {
+    const { root, b, b1 } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance to 'a' (first child of root)
+    nativeWalker.nextNode();
+    libWalker.nextNode();
+
+    // Mutate: append a deep child to b1
+    const deepChild = document.createElement("strong");
+    deepChild.id = "b1-deep";
+    b1.appendChild(deepChild);
+
+    const nativeRemaining = collectAll(nativeWalker).map((n) => n.id ?? n.nodeName);
+    const libRemaining = collectAll(libWalker).map((n) => n.id ?? n.nodeName);
+    expect(libRemaining).toEqual(nativeRemaining);
+  });
+});
+
+describe("native parity – removeChild during traversal", () => {
+  it("skips a removed next sibling on nextNode()", () => {
+    const { root, a, a1, a2 } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance to a1
+    nativeWalker.nextNode(); // a
+    libWalker.nextNode();
+    nativeWalker.nextNode(); // a1
+    libWalker.nextNode();
+
+    // Remove a2 (next sibling of a1 under 'a')
+    a.removeChild(a2);
+
+    const nativeRemaining = collectAll(nativeWalker).map((n) => n.id ?? n.nodeName);
+    const libRemaining = collectAll(libWalker).map((n) => n.id ?? n.nodeName);
+    expect(libRemaining).toEqual(nativeRemaining);
+  });
+
+  it("handles removal of a node already visited (no effect on future traversal)", () => {
+    const { root, a, a1, a2 } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance to a2 (past a1)
+    nativeWalker.nextNode(); // a
+    libWalker.nextNode();
+    nativeWalker.nextNode(); // a1
+    libWalker.nextNode();
+    nativeWalker.nextNode(); // a2
+    libWalker.nextNode();
+
+    // Remove a1 (already visited)
+    a.removeChild(a1);
+
+    const nativeRemaining = collectAll(nativeWalker).map((n) => n.id ?? n.nodeName);
+    const libRemaining = collectAll(libWalker).map((n) => n.id ?? n.nodeName);
+    expect(libRemaining).toEqual(nativeRemaining);
+  });
+
+  it("navigates from currentNode after it is removed from the tree", () => {
+    const { root, a, a1 } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance to a1
+    nativeWalker.nextNode(); // a
+    libWalker.nextNode();
+    nativeWalker.nextNode(); // a1
+    libWalker.nextNode();
+
+    // Remove a1 (currentNode) from its parent
+    a.removeChild(a1);
+
+    // Try nextNode from the now-detached node
+    const nativeNext = nativeWalker.nextNode();
+    const libNext = libWalker.nextNode();
+    expect(libNext?.id ?? null).toBe(nativeNext?.id ?? null);
+
+    // Try parentNode from the detached node
+    const nativeParent = nativeWalker.parentNode();
+    const libParent = libWalker.parentNode();
+    expect(libParent?.id ?? null).toBe(nativeParent?.id ?? null);
+  });
+
+  it("skips a removed child from a snapshotted stack frame", () => {
+    const { root, a, b, b1 } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance to a (root's children are now snapshotted in stack)
+    nativeWalker.nextNode(); // a
+    libWalker.nextNode();
+
+    // Remove 'b' from root before it's visited
+    root.removeChild(b);
+
+    const nativeRemaining = collectAll(nativeWalker).map((n) => n.id ?? n.nodeName);
+    const libRemaining = collectAll(libWalker).map((n) => n.id ?? n.nodeName);
+    expect(libRemaining).toEqual(nativeRemaining);
+  });
+
+  it("reflects removal when calling lastChild()", () => {
+    const { root, a, b, c } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Remove the last child 'c'
+    root.removeChild(c);
+
+    // lastChild should now be 'b' (or whatever native says)
+    const nativeResult = nativeWalker.lastChild();
+    const libResult = libWalker.lastChild();
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+});
+
+describe("native parity – insertBefore during traversal", () => {
+  it("visits a node inserted between currentNode and the next node", () => {
+    const { root, a, a1, a2 } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance to a1
+    nativeWalker.nextNode(); // a
+    libWalker.nextNode();
+    nativeWalker.nextNode(); // a1
+    libWalker.nextNode();
+
+    // Insert a new node between a1 and a2
+    const inserted = document.createElement("span");
+    inserted.id = "a1b";
+    a.insertBefore(inserted, a2);
+
+    const nativeRemaining = collectAll(nativeWalker).map((n) => n.id ?? n.nodeName);
+    const libRemaining = collectAll(libWalker).map((n) => n.id ?? n.nodeName);
+    expect(libRemaining).toEqual(nativeRemaining);
+  });
+
+  it("does not revisit a node inserted before currentNode", () => {
+    const { root, a, a1 } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance to a1
+    nativeWalker.nextNode(); // a
+    libWalker.nextNode();
+    nativeWalker.nextNode(); // a1
+    libWalker.nextNode();
+
+    // Insert a node before a1 (already visited position)
+    const inserted = document.createElement("span");
+    inserted.id = "a0";
+    a.insertBefore(inserted, a1);
+
+    const nativeRemaining = collectAll(nativeWalker).map((n) => n.id ?? n.nodeName);
+    const libRemaining = collectAll(libWalker).map((n) => n.id ?? n.nodeName);
+    expect(libRemaining).toEqual(nativeRemaining);
+  });
+
+  it("visits a new first child inserted into an unvisited parent", () => {
+    const { root, c } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // c is an empty element — insert a child into it before we get there
+    const inserted = document.createElement("em");
+    inserted.id = "c-child";
+    c.appendChild(inserted);
+
+    const nativeAll = collectAll(nativeWalker).map((n) => n.id ?? n.nodeName);
+    const libAll = collectAll(libWalker).map((n) => n.id ?? n.nodeName);
+    expect(libAll).toEqual(nativeAll);
+  });
+
+  it("finds an inserted node via nextSibling()", () => {
+    const { root, a, a1, a2 } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Navigate to a1 via firstChild
+    nativeWalker.firstChild(); // a
+    libWalker.firstChild();
+    nativeWalker.firstChild(); // a1
+    libWalker.firstChild();
+
+    // Insert a node right after a1
+    const inserted = document.createElement("span");
+    inserted.id = "a1b";
+    a.insertBefore(inserted, a2);
+
+    // nextSibling should find the inserted node
+    const nativeResult = nativeWalker.nextSibling();
+    const libResult = libWalker.nextSibling();
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+
+    // Continue collecting
+    const nativeRemaining = collectAll(nativeWalker).map((n) => n.id ?? n.nodeName);
+    const libRemaining = collectAll(libWalker).map((n) => n.id ?? n.nodeName);
+    expect(libRemaining).toEqual(nativeRemaining);
+  });
+});
+
+describe("native parity – replaceChild during traversal", () => {
+  it("visits a replacement node instead of the original", () => {
+    const { root, a, a2 } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance to a (descend into root)
+    nativeWalker.nextNode(); // a
+    libWalker.nextNode();
+
+    // Replace a2 with a new node before we visit it
+    const replacement = document.createElement("span");
+    replacement.id = "a2-replaced";
+    a.replaceChild(replacement, a2);
+
+    const nativeRemaining = collectAll(nativeWalker).map((n) => n.id ?? n.nodeName);
+    const libRemaining = collectAll(libWalker).map((n) => n.id ?? n.nodeName);
+    expect(libRemaining).toEqual(nativeRemaining);
+  });
+
+  it("does not revisit the replacement of an already-visited node", () => {
+    const { root, a, a1, a2 } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance past a1
+    nativeWalker.nextNode(); // a
+    libWalker.nextNode();
+    nativeWalker.nextNode(); // a1
+    libWalker.nextNode();
+
+    // Replace a1 (already visited) with a new node
+    const replacement = document.createElement("span");
+    replacement.id = "a1-replaced";
+    a.replaceChild(replacement, a1);
+
+    const nativeRemaining = collectAll(nativeWalker).map((n) => n.id ?? n.nodeName);
+    const libRemaining = collectAll(libWalker).map((n) => n.id ?? n.nodeName);
+    expect(libRemaining).toEqual(nativeRemaining);
+  });
+
+  it("handles replacement of currentNode then navigates", () => {
+    const { root, a, a1, a2 } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Advance to a1
+    nativeWalker.nextNode(); // a
+    libWalker.nextNode();
+    nativeWalker.nextNode(); // a1
+    libWalker.nextNode();
+
+    // Replace a1 (currentNode) with a different node
+    const replacement = document.createElement("span");
+    replacement.id = "a1-replaced";
+    a.replaceChild(replacement, a1);
+
+    // nextNode from the now-detached currentNode
+    const nativeNext = nativeWalker.nextNode();
+    const libNext = libWalker.nextNode();
+    expect(libNext?.id ?? null).toBe(nativeNext?.id ?? null);
+  });
+});
+
+describe("native parity – DOM mutation affecting sibling navigation", () => {
+  it("reflects a new sibling on consecutive nextSibling() calls", () => {
+    const { root, a, a1, a2 } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Navigate to a1
+    nativeWalker.firstChild(); // a
+    libWalker.firstChild();
+    nativeWalker.firstChild(); // a1
+    libWalker.firstChild();
+
+    // First nextSibling to a2
+    const ns1n = nativeWalker.nextSibling();
+    const ns1l = libWalker.nextSibling();
+    expect(ns1l?.id ?? null).toBe(ns1n?.id ?? null);
+
+    // Mutate: add another sibling after a2
+    const newSibling = document.createElement("span");
+    newSibling.id = "a3";
+    a.appendChild(newSibling);
+
+    // Second nextSibling should find the new node
+    const ns2n = nativeWalker.nextSibling();
+    const ns2l = libWalker.nextSibling();
+    expect(ns2l?.id ?? null).toBe(ns2n?.id ?? null);
+  });
+
+  it("reflects a new previous sibling on previousSibling()", () => {
+    const { root, a, a1, a2 } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Navigate to a2
+    nativeWalker.firstChild(); // a
+    libWalker.firstChild();
+    nativeWalker.firstChild(); // a1
+    libWalker.firstChild();
+    nativeWalker.nextSibling(); // a2
+    libWalker.nextSibling();
+
+    // Insert a node between a1 and a2
+    const inserted = document.createElement("span");
+    inserted.id = "a1b";
+    a.insertBefore(inserted, a2);
+
+    // previousSibling should find the inserted node (not a1)
+    const nativeResult = nativeWalker.previousSibling();
+    const libResult = libWalker.previousSibling();
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+
+  it("returns null after all siblings are removed", () => {
+    const { root, a, a1, a2 } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Navigate to a1
+    nativeWalker.firstChild(); // a
+    libWalker.firstChild();
+    nativeWalker.firstChild(); // a1
+    libWalker.firstChild();
+
+    // Remove a2 (the only sibling of a1)
+    a.removeChild(a2);
+
+    const nativeResult = nativeWalker.nextSibling();
+    const libResult = libWalker.nextSibling();
+    expect(libResult).toBe(nativeResult); // both null
+  });
+
+  it("interleaves nextSibling/previousSibling with mutations under same parent", () => {
+    const root = document.createElement("div");
+    const parent = document.createElement("div");
+    parent.id = "parent";
+    const c1 = document.createElement("span");
+    c1.id = "c1";
+    const c2 = document.createElement("span");
+    c2.id = "c2";
+    const c3 = document.createElement("span");
+    c3.id = "c3";
+    parent.appendChild(c1);
+    parent.appendChild(c2);
+    parent.appendChild(c3);
+    root.appendChild(parent);
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Navigate to c1
+    nativeWalker.firstChild(); // parent
+    libWalker.firstChild();
+    nativeWalker.firstChild(); // c1
+    libWalker.firstChild();
+
+    // nextSibling to c2
+    expect(libWalker.nextSibling()?.id).toBe(nativeWalker.nextSibling()?.id);
+
+    // Insert c2b after c2
+    const c2b = document.createElement("span");
+    c2b.id = "c2b";
+    parent.insertBefore(c2b, c3);
+
+    // nextSibling should find c2b
+    expect(libWalker.nextSibling()?.id ?? null).toBe(
+      nativeWalker.nextSibling()?.id ?? null,
+    );
+
+    // Remove c2 (already visited)
+    parent.removeChild(c2);
+
+    // previousSibling from c2b should now be c1 (c2 is gone)
+    expect(libWalker.previousSibling()?.id ?? null).toBe(
+      nativeWalker.previousSibling()?.id ?? null,
+    );
+  });
+});
+
+describe("native parity – DOM mutation with filters", () => {
+  it("applies filter correctly to a dynamically appended node", () => {
+    const { root, a } = buildWiderTree();
+    // Filter that rejects <em> elements
+    const filter = {
+      acceptNode(node) {
+        return node.tagName === "EM"
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_ACCEPT;
+      },
+    };
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    // Advance to 'a'
+    nativeWalker.nextNode();
+    libWalker.nextNode();
+
+    // Append an <em> to 'a' — it should be rejected by the filter
+    const em = document.createElement("em");
+    em.id = "dynamic-em";
+    a.appendChild(em);
+
+    const nativeRemaining = collectAll(nativeWalker).map((n) => n.id ?? n.nodeName);
+    const libRemaining = collectAll(libWalker).map((n) => n.id ?? n.nodeName);
+    expect(libRemaining).toEqual(nativeRemaining);
+  });
+
+  it("handles removal of a SKIP node's only child", () => {
+    // Build tree: root > parent(SKIP) > child(ACCEPT)
+    const root = document.createElement("div");
+    const parent = document.createElement("div");
+    parent.id = "skip-parent";
+    const child = document.createElement("span");
+    child.id = "only-child";
+    parent.appendChild(child);
+    root.appendChild(parent);
+
+    const filter = {
+      acceptNode(node) {
+        return node.id === "skip-parent"
+          ? NodeFilter.FILTER_SKIP
+          : NodeFilter.FILTER_ACCEPT;
+      },
+    };
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    // Remove the only child of the SKIP parent
+    parent.removeChild(child);
+
+    // firstChild through the SKIP node should now find nothing
+    const nativeResult = nativeWalker.firstChild();
+    const libResult = libWalker.firstChild();
+    expect(libResult).toBe(nativeResult); // both null
+  });
+
+  it("skips a replacement node's subtree when it is REJECT", () => {
+    const { root, a, a2 } = buildWiderTree();
+    const filter = {
+      acceptNode(node) {
+        return node.id === "a2-rejected"
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_ACCEPT;
+      },
+    };
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+      filter,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+
+    // Advance to 'a'
+    nativeWalker.nextNode();
+    libWalker.nextNode();
+
+    // Replace a2 with a REJECT node that has children
+    const rejected = document.createElement("span");
+    rejected.id = "a2-rejected";
+    const rejectedChild = document.createElement("em");
+    rejectedChild.id = "hidden-child";
+    rejected.appendChild(rejectedChild);
+    a.replaceChild(rejected, a2);
+
+    const nativeRemaining = collectAll(nativeWalker).map((n) => n.id ?? n.nodeName);
+    const libRemaining = collectAll(libWalker).map((n) => n.id ?? n.nodeName);
+    expect(libRemaining).toEqual(nativeRemaining);
+  });
+
+  it("finds a newly matching node after mutation creates one", () => {
+    // Tree with only non-matching text nodes, then we add an element
+    const root = document.createElement("div");
+    const text1 = document.createTextNode("hello");
+    root.appendChild(text1);
+
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Initially no elements to visit
+    expect(nativeWalker.firstChild()).toBeNull();
+    expect(libWalker.firstChild()).toBeNull();
+
+    // Add an element
+    const span = document.createElement("span");
+    span.id = "dynamic-span";
+    root.appendChild(span);
+
+    // Now firstChild should find it
+    const nativeResult = nativeWalker.firstChild();
+    const libResult = libWalker.firstChild();
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+});
+
+describe("native parity – DOM mutation during backward traversal", () => {
+  it("reflects an appended child during previousNode() traversal", () => {
+    const { root, a, a1, a2, b, b1, b1i, c } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Walk forward to 'c' (the last element)
+    let n;
+    while ((n = nativeWalker.nextNode()) !== null && n !== c) {}
+    let l;
+    while ((l = libWalker.nextNode()) !== null && l !== c) {}
+    expect(nativeWalker.currentNode).toBe(c);
+    expect(libWalker.currentNode).toBe(c);
+
+    // Append a child to 'c' before walking backwards
+    const newChild = document.createElement("em");
+    newChild.id = "c-child";
+    c.appendChild(newChild);
+
+    // previousNode from c — native should descend into c's new child
+    const nativeResult = nativeWalker.previousNode();
+    const libResult = libWalker.previousNode();
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+
+  it("skips a removed previous sibling during previousNode()", () => {
+    const { root, a, a1, a2, b } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Walk forward to 'b'
+    let n;
+    while ((n = nativeWalker.nextNode()) !== null && n !== b) {}
+    let l;
+    while ((l = libWalker.nextNode()) !== null && l !== b) {}
+
+    // Remove a2 (which would be visited during backward walk)
+    a.removeChild(a2);
+
+    // Walk backward collecting all
+    const nativeBackward = [];
+    const libBackward = [];
+    while ((n = nativeWalker.previousNode()) !== null) nativeBackward.push(n.id);
+    while ((l = libWalker.previousNode()) !== null) libBackward.push(l.id);
+    expect(libBackward).toEqual(nativeBackward);
+  });
+
+  it("reflects insertion during forward then backward walk", () => {
+    const { root, a, a1, a2, b, b1 } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Walk forward to b1
+    let n;
+    while ((n = nativeWalker.nextNode()) !== null && n !== b1) {}
+    let l;
+    while ((l = libWalker.nextNode()) !== null && l !== b1) {}
+
+    // Insert a new sibling in 'a' between a1 and a2
+    const inserted = document.createElement("span");
+    inserted.id = "a-inserted";
+    a.insertBefore(inserted, a2);
+
+    // Walk backward collecting all
+    const nativeBackward = [];
+    const libBackward = [];
+    while ((n = nativeWalker.previousNode()) !== null) nativeBackward.push(n.id);
+    while ((l = libWalker.previousNode()) !== null) libBackward.push(l.id);
+    expect(libBackward).toEqual(nativeBackward);
+  });
+
+  it("finds the new last child via lastChild() after mutation", () => {
+    const { root, a } = buildWiderTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Navigate to 'a'
+    nativeWalker.firstChild();
+    libWalker.firstChild();
+
+    // Append a new last child to 'a'
+    const newLast = document.createElement("span");
+    newLast.id = "a-last";
+    a.appendChild(newLast);
+
+    // lastChild should find the new node
+    const nativeResult = nativeWalker.lastChild();
+    const libResult = libWalker.lastChild();
+    expect(libResult?.id ?? null).toBe(nativeResult?.id ?? null);
+  });
+});
