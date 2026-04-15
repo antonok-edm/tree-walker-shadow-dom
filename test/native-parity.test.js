@@ -2527,3 +2527,222 @@ describe("native parity – lastChild()", () => {
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// currentNode setter to a node outside the root's subtree
+// ---------------------------------------------------------------------------
+
+describe("currentNode set outside root subtree", () => {
+  it("recovery: set outside then back to root, nextNode traverses normally", () => {
+    const { root } = buildSimpleTree();
+    const outside = document.createElement("div");
+    outside.id = "outside";
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    // Set to outside node and back
+    nativeWalker.currentNode = outside;
+    libWalker.currentNode = outside;
+    nativeWalker.currentNode = root;
+    libWalker.currentNode = root;
+
+    const nativeResults = collectAll(nativeWalker).map((n) => n.id);
+    const libResults = collectAll(libWalker).map((n) => n.id);
+    expect(libResults).toEqual(nativeResults);
+  });
+
+  it("nextNode from detached node descends into its children", () => {
+    const root = document.createElement("div");
+    root.id = "root";
+    root.appendChild(document.createElement("span"));
+
+    const detached = document.createElement("section");
+    const article = document.createElement("article");
+    article.id = "article";
+    detached.appendChild(article);
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    nativeWalker.currentNode = detached;
+    libWalker.currentNode = detached;
+
+    expect(libWalker.nextNode()?.id ?? null).toBe(
+      nativeWalker.nextNode()?.id ?? null,
+    );
+  });
+
+  it("firstChild from detached node returns its child", () => {
+    const root = document.createElement("div");
+    root.appendChild(document.createElement("span"));
+
+    const detached = document.createElement("section");
+    const article = document.createElement("article");
+    article.id = "article";
+    detached.appendChild(article);
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    nativeWalker.currentNode = detached;
+    libWalker.currentNode = detached;
+
+    expect(libWalker.firstChild()?.id ?? null).toBe(
+      nativeWalker.firstChild()?.id ?? null,
+    );
+  });
+
+  it("lastChild from detached node returns its last child", () => {
+    const root = document.createElement("div");
+    root.appendChild(document.createElement("span"));
+
+    const detached = document.createElement("section");
+    const first = document.createElement("article");
+    first.id = "first";
+    const last = document.createElement("aside");
+    last.id = "last";
+    detached.appendChild(first);
+    detached.appendChild(last);
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    nativeWalker.currentNode = detached;
+    libWalker.currentNode = detached;
+
+    expect(libWalker.lastChild()?.id ?? null).toBe(
+      nativeWalker.lastChild()?.id ?? null,
+    );
+  });
+
+  it("parentNode from detached node returns null", () => {
+    const root = document.createElement("div");
+    root.appendChild(document.createElement("span"));
+
+    const detached = document.createElement("section");
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    nativeWalker.currentNode = detached;
+    libWalker.currentNode = detached;
+
+    expect(libWalker.parentNode()).toBe(nativeWalker.parentNode());
+  });
+
+  it("previousNode from detached node returns null", () => {
+    const root = document.createElement("div");
+    root.appendChild(document.createElement("span"));
+
+    const detached = document.createElement("section");
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    nativeWalker.currentNode = detached;
+    libWalker.currentNode = detached;
+
+    expect(libWalker.previousNode()).toBe(nativeWalker.previousNode());
+  });
+
+  it("nextSibling from detached node returns null", () => {
+    const root = document.createElement("div");
+    root.appendChild(document.createElement("span"));
+
+    const detached = document.createElement("section");
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    nativeWalker.currentNode = detached;
+    libWalker.currentNode = detached;
+
+    expect(libWalker.nextSibling()).toBe(nativeWalker.nextSibling());
+  });
+
+  it("previousSibling from detached node returns null", () => {
+    const root = document.createElement("div");
+    root.appendChild(document.createElement("span"));
+
+    const detached = document.createElement("section");
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    nativeWalker.currentNode = detached;
+    libWalker.currentNode = detached;
+
+    expect(libWalker.previousSibling()).toBe(nativeWalker.previousSibling());
+  });
+
+  it("nextNode from detached node with nested children traverses them", () => {
+    const root = document.createElement("div");
+    root.appendChild(document.createElement("span"));
+
+    const detached = document.createElement("section");
+    const child = document.createElement("article");
+    child.id = "child";
+    const grandchild = document.createElement("em");
+    grandchild.id = "grandchild";
+    child.appendChild(grandchild);
+    detached.appendChild(child);
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    nativeWalker.currentNode = detached;
+    libWalker.currentNode = detached;
+
+    // First nextNode
+    expect(libWalker.nextNode()?.id ?? null).toBe(
+      nativeWalker.nextNode()?.id ?? null,
+    );
+    // Second nextNode (grandchild)
+    expect(libWalker.nextNode()?.id ?? null).toBe(
+      nativeWalker.nextNode()?.id ?? null,
+    );
+    // Third nextNode (exhausted)
+    expect(libWalker.nextNode()).toBe(nativeWalker.nextNode());
+  });
+
+  it("firstChild with SHOW_TEXT from detached node finds text descendants", () => {
+    const root = document.createElement("div");
+    root.textContent = "root text";
+
+    const detached = document.createElement("section");
+    const child = document.createElement("p");
+    child.textContent = "detached text";
+    detached.appendChild(child);
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_TEXT);
+
+    nativeWalker.currentNode = detached;
+    libWalker.currentNode = detached;
+
+    expect(libWalker.firstChild()?.textContent ?? null).toBe(
+      nativeWalker.firstChild()?.textContent ?? null,
+    );
+  });
+
+  it("set to child of detached node, parentNode returns the detached parent", () => {
+    const root = document.createElement("div");
+    root.appendChild(document.createElement("span"));
+
+    const detached = document.createElement("section");
+    const child = document.createElement("article");
+    child.id = "child";
+    detached.appendChild(child);
+
+    const nativeWalker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    const libWalker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    nativeWalker.currentNode = child;
+    libWalker.currentNode = child;
+
+    expect(libWalker.parentNode()?.nodeName ?? null).toBe(
+      nativeWalker.parentNode()?.nodeName ?? null,
+    );
+  });
+});

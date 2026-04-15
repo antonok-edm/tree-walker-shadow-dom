@@ -546,12 +546,21 @@ export default function createTreeWalker(root, whatToShow, filter = null) {
     path.reverse();
     // path is now [child-of-root, ..., parent, targetNode]
 
-    // Root frame
-    const rootChildren = getChildren(root);
-    let idx = path.length > 0 ? rootChildren.indexOf(path[0]) : -1;
-    stack.push({ node: root, children: rootChildren, index: idx });
+    const reachedRoot = n === root;
 
-    // Intermediate frames
+    if (reachedRoot) {
+      // Normal case: targetNode is inside root's subtree.
+      // Root frame
+      const rootChildren = getChildren(root);
+      let idx = path.length > 0 ? rootChildren.indexOf(path[0]) : -1;
+      stack.push({ node: root, children: rootChildren, index: idx });
+    }
+    // If root was not reached, targetNode is outside root's subtree.
+    // Do not include root in the stack so that navigation methods
+    // (advance, parentNode, etc.) stay within the outside node's
+    // ancestor chain and do not bleed into root's tree.
+
+    // Intermediate frames (or all frames when outside root)
     for (let i = 0; i < path.length; i++) {
       const frameNode = path[i];
       const frameChildren = getChildren(frameNode);

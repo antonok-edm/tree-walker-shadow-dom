@@ -1585,3 +1585,117 @@ describe("deeply nested trees", () => {
     expect(visited).toEqual(chain);
   });
 });
+
+// ---------------------------------------------------------------------------
+// currentNode setter to a node outside the root's subtree
+// ---------------------------------------------------------------------------
+
+describe("currentNode set outside root subtree — navigation", () => {
+  it("recovery: set outside then back to root, traversal includes shadow children", () => {
+    const root = document.createElement("div");
+    const host = document.createElement("div");
+    host.id = "host";
+    root.appendChild(host);
+    const shadow = host.attachShadow({ mode: "open" });
+    const shadowChild = document.createElement("span");
+    shadowChild.id = "shadowChild";
+    shadow.appendChild(shadowChild);
+
+    const outside = document.createElement("section");
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = outside;
+    walker.currentNode = root;
+
+    const visited = collectAll(walker).map((n) => n.id);
+    expect(visited).toEqual(["host", "shadowChild"]);
+  });
+
+  it("firstChild from detached node returns its first child", () => {
+    const root = document.createElement("div");
+    root.appendChild(document.createElement("span"));
+
+    const detached = document.createElement("section");
+    const child = document.createElement("article");
+    child.id = "child";
+    detached.appendChild(child);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = detached;
+
+    expect(walker.firstChild()?.id ?? null).toBe("child");
+  });
+
+  it("lastChild from detached node returns its last child", () => {
+    const root = document.createElement("div");
+    root.appendChild(document.createElement("span"));
+
+    const detached = document.createElement("section");
+    const first = document.createElement("article");
+    first.id = "first";
+    const last = document.createElement("aside");
+    last.id = "last";
+    detached.appendChild(first);
+    detached.appendChild(last);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = detached;
+
+    expect(walker.lastChild()?.id ?? null).toBe("last");
+  });
+
+  it("parentNode from detached node returns null", () => {
+    const root = document.createElement("div");
+    const detached = document.createElement("section");
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = detached;
+
+    expect(walker.parentNode()).toBeNull();
+  });
+
+  it("previousNode from detached node returns null", () => {
+    const root = document.createElement("div");
+    const detached = document.createElement("section");
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = detached;
+
+    expect(walker.previousNode()).toBeNull();
+  });
+
+  it("nextNode from detached node descends into its children", () => {
+    const root = document.createElement("div");
+    root.appendChild(document.createElement("span"));
+
+    const detached = document.createElement("section");
+    const child = document.createElement("article");
+    child.id = "child";
+    detached.appendChild(child);
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = detached;
+
+    expect(walker.nextNode()?.id ?? null).toBe("child");
+  });
+
+  it("nextSibling from detached node returns null", () => {
+    const root = document.createElement("div");
+    const detached = document.createElement("section");
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = detached;
+
+    expect(walker.nextSibling()).toBeNull();
+  });
+
+  it("previousSibling from detached node returns null", () => {
+    const root = document.createElement("div");
+    const detached = document.createElement("section");
+
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = detached;
+
+    expect(walker.previousSibling()).toBeNull();
+  });
+});
