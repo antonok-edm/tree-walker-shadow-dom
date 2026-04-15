@@ -1,0 +1,24 @@
+{
+  "name": "tree-walker-shadow-dom",
+  "version": "1.0.0",
+  "description": "drop-in replacement for native TreeWalker with support for Shadow DOM",
+  "keywords": [
+    "treewalker",
+    "shadowdom"
+  ],
+  "homepage": "https://github.com/antonok-edm/tree-walker-shadow-dom#readme",
+  "bugs": {
+    "url": "https://github.com/antonok-edm/tree-walker-shadow-dom/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/antonok-edm/tree-walker-shadow-dom.git"
+  },
+  "license": "MIT",
+  "author": "Anton Lazarev <https://antonok.com>",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  }
+}
