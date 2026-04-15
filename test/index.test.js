@@ -439,6 +439,119 @@ describe("navigation methods", () => {
   });
 });
 
+describe("API surface", () => {
+  it("exposes root property", () => {
+    const { root } = buildSimpleTree();
+    const nativeWalker = document.createTreeWalker(root);
+    const walker = createTreeWalker(root);
+
+    expect(nativeWalker.root).toBe(root);
+    expect(walker.root).toBe(root);
+  });
+
+  it("exposes whatToShow property", () => {
+    const { root } = buildSimpleTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    expect(nativeWalker.whatToShow).toBe(NodeFilter.SHOW_ELEMENT);
+    expect(walker.whatToShow).toBe(NodeFilter.SHOW_ELEMENT);
+  });
+
+  it("exposes filter property", () => {
+    const { root } = buildSimpleTree();
+    const filter = { acceptNode: () => NodeFilter.FILTER_ACCEPT };
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ALL,
+      filter,
+    );
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ALL, filter);
+
+    expect(nativeWalker.filter).toBe(filter);
+    expect(walker.filter).toBe(filter);
+  });
+
+  it("supports setting currentNode", () => {
+    const { root, p1, p2 } = buildSimpleTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    nativeWalker.currentNode = p2;
+    walker.currentNode = p2;
+
+    expect(nativeWalker.currentNode).toBe(p2);
+    expect(walker.currentNode).toBe(p2);
+  });
+
+  it("provides previousNode()", () => {
+    const { root, p1, span1 } = buildSimpleTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    nativeWalker.nextNode(); // p1
+    nativeWalker.nextNode(); // span1
+    walker.nextNode();
+    walker.nextNode();
+
+    expect(nativeWalker.previousNode()).toBe(p1);
+    expect(walker.previousNode()).toBe(p1);
+  });
+
+  it("provides lastChild()", () => {
+    const { root, p2 } = buildSimpleTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    expect(nativeWalker.lastChild()).toBe(p2);
+    expect(walker.lastChild()).toBe(p2);
+  });
+
+  it("provides nextSibling()", () => {
+    const { root, p1, p2 } = buildSimpleTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    nativeWalker.firstChild(); // p1
+    walker.firstChild();
+
+    expect(nativeWalker.nextSibling()).toBe(p2);
+    expect(walker.nextSibling()).toBe(p2);
+  });
+
+  it("provides previousSibling()", () => {
+    const { root, p1, p2 } = buildSimpleTree();
+    const nativeWalker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    const walker = createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+    nativeWalker.firstChild(); // p1
+    nativeWalker.nextSibling(); // p2
+    walker.firstChild();
+    walker.nextSibling();
+
+    expect(nativeWalker.previousSibling()).toBe(p1);
+    expect(walker.previousSibling()).toBe(p1);
+  });
+});
+
 describe("deeply nested trees", () => {
   it("handles a deeply nested chain of elements", () => {
     const root = document.createElement("div");
